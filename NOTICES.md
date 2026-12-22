@@ -9,3 +9,17 @@ The Windows community build dynamically loads Qt for Python (PySide6 Essentials 
 Before commercial distribution, audit the exact redistributed modules and their source distribution obligations, or build under a suitable commercial Qt license. The preview code has no third-party VPN resale agreement.
 
 Automatic release authentication uses a separate copy of the GitHub CLI under the MIT license. The program and third-party notices are available at https://github.com/cli/cli. Signature verification uses the Sigstore trust roots included with each release. Windows Authenticode signing is separate.
+
+---
+
+# HYNOLAG · Сведения о компонентах
+
+HYNOLAG — независимый проект. Hypixel, Mojang, Microsoft и Windscribe его не спонсируют. Программа не включает клиент Windscribe, учётную запись, подписку или право перепродажи. Для управления туннелем нужен отдельный совместимый клиент и личный аккаунт. См. [условия Windscribe](https://windscribe.com/terms).
+
+Справочник использует [GeoNames](https://www.geonames.org/) по [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) через geonamescache 3.0.0 с порогом населения 500. Имена и варианты написания нормализованы, индексированы и дополнены данными атласа. Возможны пропуски и устаревшие сведения. Маска суши и региональные точки получены из общедоступных данных Natural Earth в QGIS world_map.gpkg. Дополнительные точки взяты из IANA tzdata zone.tab. Границы и названия служат для навигации.
+
+Сборка Windows динамически загружает Qt for Python (PySide6 Essentials и Shiboken 6.8.3) и библиотеки Qt на условиях LGPL v3 там, где она применима. См. [LGPL-3](licenses/LGPL-3) и [GPL-3](licenses/GPL-3). Допускается замена разделяемых библиотек на совместимые версии и обратная разработка для отладки таких изменений. Ссылки на исходный код Qt, условия Python, исключение загрузчика PyInstaller и дополнительные лицензии перечислены выше.
+
+Перед коммерческим распространением проверьте состав сборки и обязательства по предоставлению исходного кода или используйте подходящую коммерческую лицензию Qt. Соглашение о перепродаже стороннего VPN отсутствует.
+
+Проверка обновлений использует отдельную копию [GitHub CLI](https://github.com/cli/cli) по лицензии MIT и корни доверия Sigstore, включённые в выпуск. Подпись Windows Authenticode оформляется отдельно.

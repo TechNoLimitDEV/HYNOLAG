@@ -1,4 +1,5 @@
 """Finite network jobs, outside the UI thread."""
+from language import tr
 import threading
 from qt import QThread, Signal
 from geography import COORDS
@@ -36,22 +37,22 @@ class Job(QThread):
 
     def perform(self):
         if self.task=='current':
-            row=self.series(network.resolve(),'Текущая сеть')
+            row=self.series(network.resolve(),tr('Current network', 'Текущая сеть'))
             self.rows.append(row)
-            return 'Готово' if row.ok else 'Мало ответов от Hypixel. Проверь подключение.'
+            return tr('Done', 'Готово') if row.ok else tr('Too few replies from Hypixel. Check your connection.', 'Мало ответов от Hypixel. Проверь подключение.')
         client=Client()
         if self.task=='disconnect':
             client.check(self.nodes[0])
             client.restore()
-            return 'Запрос на отключение выполнен.'
+            return tr('Disconnect request completed.', 'Запрос на отключение выполнен.')
         client.check()
         available=candidates(client.call('locations'))
         if not available:
-            raise Unavailable('Нет доступных узлов. Проверь тариф и версию Windscribe.')
+            raise Unavailable(tr('No nodes available. Check your Windscribe plan and version.', 'Нет доступных узлов. Проверь тариф и версию Windscribe.'))
         if self.task=='list':
             return available
         if not self.nodes or any(n not in available for n in self.nodes):
-            raise Unavailable('Доступные узлы изменились. Обнови список.')
+            raise Unavailable(tr('Available nodes changed. Refresh the list.', 'Доступные узлы изменились. Обнови список.'))
         if self.task=='connect':
             self.wait_or_cancel()
             try:
@@ -60,38 +61,38 @@ class Job(QThread):
             except BaseException:
                 client.restore()
                 raise
-            return 'Подключение подтверждено в Windscribe.'
+            return tr('Connection verified in Windscribe.', 'Подключение подтверждено в Windscribe.')
         ip=network.resolve()
-        base=self.series(ip,'Напрямую')
+        base=self.series(ip,tr('Direct', 'Напрямую'))
         self.rows.append(base)
         client.check()
         if not base.ok:
-            return 'Не хватает прямых ответов. VPN не включался.'
+            return tr('Too few direct replies. VPN was left off.', 'Не хватает прямых ответов. VPN не включался.')
         for node in self.nodes:
             self.wait_or_cancel(INTERVAL)
-            self.progress.emit('Подключение · '+node.city)
+            self.progress.emit(tr('Connecting · ', 'Подключение · ')+node.city)
             try:
                 with client.temporary(node):
                     row=self.series(ip,str(node),node)
                     client.check(node)
                     self.rows.append(row)
             except Unavailable:
-                self.progress.emit('Узел недоступен · '+node.city)
+                self.progress.emit(tr('Node unavailable · ', 'Узел недоступен · ')+node.city)
             client.check()
         self.wait_or_cancel(INTERVAL)
-        tail=self.series(ip,'Контроль')
+        tail=self.series(ip,tr('Control', 'Контроль'))
         client.check()
         self.rows.append(tail)
-        return compare(self.rows)[1] if len(self.rows)>2 else 'Ни один VPN-узел не подтвердил подключение.'
+        return compare(self.rows)[1] if len(self.rows)>2 else tr('No VPN node confirmed a connection.', 'Ни один VPN-узел не подтвердил подключение.')
 
     def run(self):
         try:
             self.outcome.emit((True,self.perform()))
         except Cancelled:
-            self.outcome.emit((False,'Проверка остановлена.'))
+            self.outcome.emit((False,tr('Test cancelled.', 'Проверка остановлена.')))
         except (Unavailable,RestoreError) as e:
             self.outcome.emit((False,str(e)))
         except OSError:
-            self.outcome.emit((False,'Не удалось связаться с Hypixel. Проверь DNS и подключение.'))
+            self.outcome.emit((False,tr('Could not reach Hypixel. Check DNS and your connection.', 'Не удалось связаться с Hypixel. Проверь DNS и подключение.')))
         except Exception as e:
-            self.outcome.emit((False,'Ошибка '+type(e).__name__+'. Проверь состояние VPN.'))
+            self.outcome.emit((False,tr('Error ', 'Ошибка ')+type(e).__name__+tr('. Check VPN status.', '. Проверь состояние VPN.')))

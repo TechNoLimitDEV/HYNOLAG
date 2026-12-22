@@ -124,4 +124,4 @@ class Tests(unittest.TestCase):
              patch('routes.save'),redirect_stdout(output):
             routes.automatic(client)
         self.assertFalse(state[0])
-        self.assertIn('от 16.0 мс',output.getvalue())
+        self.assertIn('16.0',output.getvalue())

@@ -94,7 +94,17 @@ jobs:
           zip -9 HYNOLAG-Windows-x64.zip HYNOLAG-Setup.exe
           unzip -t HYNOLAG-Windows-x64.zip
           sha256sum HYNOLAG-Windows-x64.zip | tee SHA256SUMS.txt
-          gh release create "v$V" HYNOLAG-Windows-x64.zip SHA256SUMS.txt HYNOLAG.update update.json update.sigstore.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "HYNOLAG $V · Windows x64" --notes "Скачайте только [HYNOLAG-Windows-x64.zip](https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/HYNOLAG-Windows-x64.zip). Распакуйте и откройте HYNOLAG-Setup.exe. Новые версии загружаются автоматически с проверкой подписи манифеста. Для перехода с 0.1.x один раз установите новый лаунчер. Установщик без подписи Authenticode. Общие IP могут вызвать блокировку Hypixel. Выполняйте тесты с закрытой игрой."
+          gh release create "v$V" HYNOLAG-Windows-x64.zip SHA256SUMS.txt HYNOLAG.update update.json update.sigstore.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "HYNOLAG $V · Windows x64" --notes "### English
+
+          Download **[HYNOLAG-Windows-x64.zip](https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/HYNOLAG-Windows-x64.zip)** only. Extract it and run HYNOLAG-Setup.exe. Choose a drive and your language. English is the default in Setup, the desktop app and HYNOLAG-CMD.exe. [User guide](https://github.com/$GITHUB_REPOSITORY/blob/main/README.md)
+
+          Automatic updates verify a signed manifest and take effect on the next launch. Install once if upgrading from 0.1.x. The installer has no Windows Authenticode signature. Close Minecraft before testing. Shared VPN addresses may trigger a Hypixel security lock.
+
+          ### Русский
+
+          Скачай только **[HYNOLAG-Windows-x64.zip](https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/HYNOLAG-Windows-x64.zip)**. Распакуй и открой HYNOLAG-Setup.exe. Выбери диск и нажми «Русский». Установщик, лаунчер и HYNOLAG-CMD.exe запомнят язык. [Инструкция](https://github.com/$GITHUB_REPOSITORY/blob/main/README.ru.md)
+
+          Автообновления проверяют подпись манифеста и применяются при следующем запуске. При переходе с 0.1.x один раз установи новый лаунчер. Установщик без подписи Windows Authenticode. Закрой Minecraft перед тестом. Общие адреса VPN могут вызвать защитную блокировку Hypixel."
           gh release view "v$V" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '.url, .assets[].url'
       - name: Store rendered Windows screenshots
         uses: actions/checkout@v4
@@ -105,7 +115,7 @@ jobs:
         run: |
           set -eu
           if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then exit 0; fi
-          for n in region route search setup pacific; do
+          for n in region route search setup pacific region-ru route-ru search-ru setup-ru pacific-ru; do
             cp "../docs/$n.png" "docs/$n.png"
             git add "docs/$n.png"
           done
@@ -115,6 +125,7 @@ jobs:
           git commit -m "Refresh desktop screenshots from the tested Windows build"
           git push origin HEAD:main
           git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
   public-check:
     needs: [build, release]
     runs-on: windows-latest

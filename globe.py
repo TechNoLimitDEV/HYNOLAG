@@ -1,4 +1,5 @@
 """Orthographic globe sampled from a public-domain land mask."""
+from language import tr
 import math
 import random
 from functools import lru_cache
@@ -77,7 +78,7 @@ class Globe(QWidget):
         self.target=None
         self.setMinimumSize(420,340)
         self.setCursor(Qt.OpenHandCursor)
-        self.setToolTip('Перетаскивай глобус мышью. Двойной щелчок возвращает маршрут в центр.')
+        self.setToolTip(tr('Drag to rotate. Double-click to centre the route.', 'Перетаскивай глобус мышью. Двойной щелчок возвращает маршрут в центр.'))
 
     def focus(self,place,city):
         self.location=place

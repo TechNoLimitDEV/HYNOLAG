@@ -1,5 +1,6 @@
 """Install authenticated releases alongside a live client, without replacing running files."""
 from __future__ import annotations
+from language import tr
 
 import hashlib
 import json
@@ -108,7 +109,7 @@ def active(root):
 
 def install(root, current, notify):
     if active(root)!=current:
-        return 'Новая версия уже подготовлена'
+        return tr('A new version is already staged', 'Новая версия уже подготовлена')
     with tempfile.TemporaryDirectory(prefix='.hyno-',dir=root) as folder:
         tmp=Path(folder)
         manifest=tmp/'update.json'
@@ -116,7 +117,7 @@ def install(root, current, notify):
         data=json.loads(manifest.read_bytes())
         version=data['version']
         if number(version)<=number(current):
-            return 'Установлена актуальная версия'
+            return tr('Up to date', 'Установлена актуальная версия')
         release=BASE+'download/v'+version+'/'
         fetch(release+'update.sigstore.json',tmp/'update.sigstore.json',2*1024**2)
         verify(tmp,root/('app-'+current)/'verifier')
@@ -125,8 +126,8 @@ def install(root, current, notify):
         if not (0<data['bytes']<=LIMIT and re.fullmatch('[a-f0-9]{64}',data['sha256'])):
             raise ValueError('invalid manifest')
         if shutil.disk_usage(root).free < UNPACK+LIMIT:
-            return 'Для обновления освободи 1,2 ГБ на диске'
-        notify('Загружаю версию '+version+'…')
+            return tr('Free 1.2 GB for the update', 'Для обновления освободи 1,2 ГБ на диске')
+        notify(tr('Downloading version ', 'Загружаю версию ')+version+'…')
         asset=tmp/'HYNOLAG.update'
         fetch(release+'HYNOLAG.update', asset, data['bytes'])
         with asset.open('rb') as f:
@@ -135,10 +136,10 @@ def install(root, current, notify):
             raise ValueError('digest mismatch')
         new=tmp/'app'
         unpack(asset,new)
-        notify('Проверяю запуск новой версии…')
+        notify(tr('Testing the new version…', 'Проверяю запуск новой версии…'))
         smoke(new)
         if active(root)!=current:
-            return 'Другая копия уже установила обновление'
+            return tr('Another instance installed the update', 'Другая копия уже установила обновление')
         final=root/('app-'+version)
         new.rename(final)
         try:
@@ -151,7 +152,7 @@ def install(root, current, notify):
         except OSError:
             final.rename(new)
             raise
-    return 'Версия '+version+' готова к следующему запуску'
+    return tr('Version ', 'Версия ')+version+tr(' is ready for the next launch', ' готова к следующему запуску')
 
 
 def background(notify):
@@ -159,4 +160,4 @@ def background(notify):
         root=Path(sys.executable).resolve().parent.parent
         notify(install(root, VERSION, notify))
     except Exception:
-        notify('Обновление отложено. Повторим автоматически.')
+        notify(tr('Update deferred. Will retry automatically.', 'Обновление отложено. Повторим автоматически.'))

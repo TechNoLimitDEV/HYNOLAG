@@ -1,5 +1,6 @@
 """Offline geographical search and a geometry-only estimate to a relay city."""
 import gzip
+from language import tr
 import math
 import sqlite3
 import unicodedata
@@ -42,7 +43,7 @@ class Place:
 
     @property
     def title(self):
-        return LOCAL.get(self.name,self.name)
+        return tr(self.name, LOCAL.get(self.name,self.name))
 
     @property
     def point(self):
@@ -74,7 +75,7 @@ class Index:
             for row in f:
                 name,cc,lat,lon,kind,alt=row.rstrip('\n').split('\t')
                 place=Place(name,cc,float(lat),float(lon),kind)
-                self.items.append((place,[normalize(s) for s in (name,place.title,alt)]))
+                self.items.append((place,[normalize(s) for s in (name,LOCAL.get(name,name),alt)]))
         path=ASSETS/'cities.db'
         self.db=sqlite3.connect(path.as_uri()+'?mode=ro&immutable=1',uri=True) if path.exists() else None
 

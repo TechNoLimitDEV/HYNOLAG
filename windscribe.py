@@ -1,4 +1,5 @@
 """Small adapter for the Windows desktop client's documented command line."""
+from language import tr
 import os
 import re
 import subprocess
@@ -66,16 +67,16 @@ class Client:
         base = os.environ.get('ProgramW6432') or os.environ.get('ProgramFiles', r'C:\Program Files')
         self.path = Path(base) / 'Windscribe' / 'windscribe-cli.exe'
         if os.name != 'nt' or not self.path.is_file():
-            raise Unavailable('Не найден Windscribe для Windows. Установи клиент или выбери ручной тест.')
+            raise Unavailable(tr('Windscribe for Windows was not found. Install the client or try a manual test.', 'Не найден Windscribe для Windows. Установи клиент или выбери ручной тест.'))
 
     def call(self, *args):
         try:
             proc = subprocess.run([str(self.path), *args], shell=False, stdin=subprocess.DEVNULL,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), capture_output=True, timeout=45, cwd=self.path.parent)
         except (OSError, subprocess.TimeoutExpired) as exc:
-            raise Unavailable('Windscribe не ответил вовремя.') from exc
+            raise Unavailable(tr('Windscribe timed out.', 'Windscribe не ответил вовремя.')) from exc
         if proc.returncode:
-            raise Unavailable('Windscribe отклонил команду. Проверь вход и доступность узла.')
+            raise Unavailable(tr('Windscribe rejected the command. Check your sign-in and node availability.', 'Windscribe отклонил команду. Проверь вход и доступность узла.'))
         return proc.stdout.decode('utf-8', errors='replace')
 
     def check(self, node=None):
@@ -84,13 +85,13 @@ class Client:
             key, _, val = line.partition(':')
             items[key.strip()] = val.strip()
         if items.get('Login') != 'Logged in':
-            raise Unavailable('Войди через Windscribe. Для старого формата CLI используй ручной тест.')
+            raise Unavailable(tr('Sign in to Windscribe. For older CLI formats, try the manual test.', 'Войди через Windscribe. Для старого формата CLI используй ручной тест.'))
         if node is None:
             if items.get('Connection') != 'Disconnected':
-                raise Unavailable('Сначала отключи VPN самостоятельно. HYNOLAG оставил текущее подключение как есть.')
+                raise Unavailable(tr('Disconnect the VPN yourself first. HYNOLAG left your connection unchanged.', 'Сначала отключи VPN самостоятельно. HYNOLAG оставил текущее подключение как есть.'))
         elif (items.get('Connection') != 'Connected to ' + node.city or
               not items.get('IP', '').endswith('(VPN)')):
-            raise Unavailable('Не удалось подтвердить город и состояние VPN.')
+            raise Unavailable(tr('Could not verify the VPN city and status.', 'Не удалось подтвердить город и состояние VPN.'))
 
     def connect(self, node):
         self.call('connect', node.nickname)
@@ -101,7 +102,7 @@ class Client:
                 return
             except Unavailable:
                 pass
-        raise Unavailable('Нет подтверждения VPN в выбранном городе.')
+        raise Unavailable(tr('VPN connection in the selected city was not confirmed.', 'Нет подтверждения VPN в выбранном городе.'))
 
     def restore(self):
         try:
@@ -115,7 +116,7 @@ class Client:
                 return
             except Unavailable:
                 pass
-        raise RestoreError('Не удалось подтвердить отключение. Проверь Windscribe и отключи VPN вручную.')
+        raise RestoreError(tr('Disconnection could not be verified. Check Windscribe and disconnect manually.', 'Не удалось подтвердить отключение. Проверь Windscribe и отключи VPN вручную.'))
 
     @contextmanager
     def temporary(self, node):
