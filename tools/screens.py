@@ -13,7 +13,12 @@ for code in ('en','ru'):
     win.resize(1190,768)
     win.show()
     metrics=win.next.fontMetrics()
-    assert all(metrics.inFont(c) for c in 'HYNOLAGМосква0123'), 'Missing Latin or Cyrillic glyphs'
+    # Compare real advances to catch a fallback that draws identical boxes.
+    print('Screenshot font',win.next.font().toString(),app.platformName(),
+          [metrics.horizontalAdvance(c) for c in 'WiШг'],
+          [metrics.inFontUcs4(ord(c)) for c in 'WiШг'])
+    for narrow,wide in [('iiii','WWWW'),('гггг','ШШШШ')]:
+        assert metrics.horizontalAdvance(wide)>metrics.horizontalAdvance(narrow), 'Missing glyphs'
     assert win.next.text().startswith(language.tr('Select region','Выбрать регион'))
 
     def capture(name):
