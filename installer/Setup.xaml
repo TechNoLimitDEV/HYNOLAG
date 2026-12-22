@@ -53,7 +53,7 @@
       <TextBlock Name="Target" TextTrimming="CharacterEllipsis" Foreground="#B7C0E5" Margin="0,8,0,14"/>
       <CheckBox Name="Shortcut" IsChecked="True" Foreground="#ECEDFF" VerticalContentAlignment="Center" Content="Создать ярлык на рабочем столе"/>
       <TextBlock Name="Info" TextWrapping="Wrap" Height="45" Foreground="#AAB4D6" FontSize="13" Margin="0,16,0,0"
-                 Text="Для замера сети больше ничего не нужно. Подключение через VPN доступно отдельно с личным клиентом Windscribe."/>
+                 Text="Новые версии загружаются автоматически с GitHub и применяются при следующем запуске. Для VPN нужен личный аккаунт Windscribe."/>
       <ProgressBar Name="Progress" Height="4" Margin="0,6,0,14" BorderThickness="0" Foreground="#65F2CC" Background="#2E3658"/>
       <Button Name="Install" Content="Установить и запустить"/>
     </StackPanel>

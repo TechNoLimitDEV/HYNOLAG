@@ -2,6 +2,10 @@
 import sys
 import os
 import subprocess
+import threading
+import queue
+import updates
+from version import VERSION
 from pathlib import Path
 from qt import *
 from geography import Index, CANADA, ASSETS, COORDS, REFERENCE, ordered, km
@@ -134,9 +138,12 @@ class Launcher(QWidget):
         head=QWidget();head.setObjectName('header');head.setFixedHeight(72)
         bar=layout(head,0,13,True);bar.setContentsMargins(27,0,28,0)
         logo=QLabel();logo.setPixmap(mark(38));bar.addWidget(logo)
-        bar.addWidget(label('HYNOLAG','brand'));beta=label('BETA','tag');beta.setFixedHeight(24);bar.addWidget(beta)
+        bar.addWidget(label('HYNOLAG','brand'));beta=label('v'+VERSION,'tag');beta.setFixedHeight(24);bar.addWidget(beta)
         bar.addStretch()
-        bar.addWidget(label('Minecraft Java    /    mc.hypixel.net','small'))
+        self.update_note=label('','small')
+        bar.addWidget(self.update_note)
+        bar.addSpacing(10)
+        bar.addWidget(label('mc.hypixel.net','small'))
         bar.addSpacing(15)
         bar.addWidget(button('Справка',self.help,'',34))
         root.addWidget(head)
@@ -181,6 +188,30 @@ class Launcher(QWidget):
         bottomcol.addWidget(self.caption)
         self.search_changed()
         self.place_page()
+        self.messages=queue.SimpleQueue()
+        self.downloader=None
+        if getattr(sys,'frozen',False) and '--smoke' not in sys.argv:
+            self.periodic=QTimer(self)
+            self.periodic.timeout.connect(self.check_updates)
+            self.periodic.start(6*3600*1000)
+            self.reader=QTimer(self)
+            self.reader.timeout.connect(self.read_status)
+            self.reader.start(700)
+            QTimer.singleShot(1000,self.check_updates)
+
+    def check_updates(self):
+        if self.downloader and self.downloader.is_alive():return
+        if self.job or self.connected:
+            QTimer.singleShot(15*60*1000,self.check_updates)
+            return
+        self.downloader=threading.Thread(target=updates.background,args=(self.messages.put,),daemon=False)
+        self.downloader.start()
+
+    def read_status(self):
+        while not self.messages.empty():
+            message=self.messages.get()
+            self.update_note.setToolTip(message)
+            self.update_note.setText(self.update_note.fontMetrics().elidedText(message,Qt.ElideRight,max(180,self.width()-680)))
 
     def build_places(self):
         page=QWidget();self.stack.addWidget(page);b=layout(page,0,13)
@@ -211,7 +242,7 @@ class Launcher(QWidget):
         self.routeinfo=label('','small');self.routeinfo.setWordWrap(True);b.addWidget(self.routeinfo)
         r=row(b)
         r.addWidget(label('УЗЛЫ ПО РАССТОЯНИЮ','section'));r.addStretch()
-        self.sync=button('Обновить',lambda:self.launch('list'),'flat',28);r.addWidget(self.sync)
+        self.sync=button('Обновить узлы',lambda:self.launch('list'),'flat',28);r.addWidget(self.sync)
         self.servers=listing();b.addWidget(self.servers,1)
         self.servers.currentRowChanged.connect(self.focus_node)
         self.run=button('Сравнить маршруты',self.compare,'primary',46);b.addWidget(self.run)
@@ -232,7 +263,7 @@ class Launcher(QWidget):
         self.metrics[3].setText('—')
         self.results=[];self.csv.setEnabled(False)
         self.relist()
-        self.note.setText('Нажми «Обновить», чтобы сверить список с твоим Windscribe.' if not self.live else 'Выбери узел для сравнения с прямым маршрутом.')
+        self.note.setText('Нажми «Обновить узлы», чтобы сверить список с твоим Windscribe.' if not self.live else 'Выбери узел для сравнения с прямым маршрутом.')
 
     def place_page(self):
         self.stack.setCurrentIndex(0)
@@ -312,10 +343,13 @@ class Launcher(QWidget):
 
     def launch(self,task,nodes=()):
         if self.job:return
+        if self.downloader and self.downloader.is_alive() and task in ('compare','current'):
+            self.note.setText('Дождись завершения проверки обновлений, чтобы загрузка не повлияла на замер.')
+            return
         if task!='current':
             try:Client()
             except Unavailable:
-                self.note.setText('Для этого нужен отдельный клиент Windscribe. После входа нажми «Обновить».')
+                self.note.setText('Для этого нужен отдельный клиент Windscribe. После входа нажми «Обновить узлы».')
                 self.open_provider()
                 return
         self.job=Job(task,nodes,self)
@@ -374,7 +408,7 @@ class Launcher(QWidget):
             try:
                 subprocess.Popen([str(winget),'install','--id','Windscribe.Windscribe','--exact','--source','winget','--interactive'],
                                  creationflags=subprocess.CREATE_NEW_CONSOLE)
-                self.note.setText('Заверши установку и вход в Windscribe. Затем нажми «Обновить».')
+                self.note.setText('Заверши установку и вход в Windscribe. Затем нажми «Обновить узлы».')
                 return
             except OSError:
                 pass

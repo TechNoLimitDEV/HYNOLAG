@@ -2,33 +2,72 @@ name: Windows launcher
 on:
   push:
     branches: [main]
-    paths: ['**.py', 'installer/**', 'assets/**', 'requirements*.txt']
+    paths: ['**.py', 'installer/**', 'assets/**', 'requirements*.txt', '.github/workflows/windows.yml']
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: hynolag-windows-main
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 25
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    outputs:
+      version: ${{ steps.version.outputs.value }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - id: version
+        run: |
+          python -c "from version import VERSION;from updates import number;number(VERSION);print('value='+VERSION)" >> $env:GITHUB_OUTPUT
       - run: python -m pip install -r requirements-build.txt
       - run: python tools/places.py
       - run: python -m unittest discover -s tests -v
         env:
           QT_QPA_PLATFORM: offscreen
+      - run: python tools/screens.py
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_SCALE_FACTOR: '1.5'
       - run: ./installer/build.ps1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HYNOLAG_CAPTURE_SETUP: '1'
+      - name: Attest the update manifest
+        id: provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/update.json
+          create-storage-record: false
+      - name: Verify the signed package and start the updated app
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          Copy-Item $env:BUNDLE dist/update.sigstore.json
+          python tools/check_update.py
       - uses: actions/upload-artifact@v4
         with:
           name: HYNOLAG-Windows-x64
-          path: dist/HYNOLAG-Setup.exe
+          path: |
+            dist/HYNOLAG-Setup.exe
+            dist/HYNOLAG.update
+            dist/update.json
+            dist/update.sigstore.json
+            docs/*.png
           if-no-files-found: error
-  preview:
+  release:
     needs: build
-    if: github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Publish Windows beta 0.1.1')
+    if: github.ref == 'refs/heads/main' && github.repository == 'TechNoLimitDEV/HYNOLAG'
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -36,13 +75,41 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: HYNOLAG-Windows-x64
-      - name: Publish tested beta archive and checksum
+      - name: Publish new versions only
+        working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.build.outputs.version }}
         run: |
           set -eu
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Version $V already exists"
+            exit 0
+          fi
+          latest=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-pre-releases --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' | sed 's/^v//' | sort -V | tail -1)
+          if [[ -n "$latest" && "$(printf '%s\n' "$latest" "$V" | sort -V | tail -1)" != "$V" ]]; then exit 1; fi
           zip -9 HYNOLAG-Windows-x64.zip HYNOLAG-Setup.exe
+          unzip -t HYNOLAG-Windows-x64.zip
           sha256sum HYNOLAG-Windows-x64.zip | tee SHA256SUMS.txt
-          gh release create v0.1.1-beta HYNOLAG-Windows-x64.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "HYNOLAG 0.1.1 Beta · Windows x64" --notes "Распакуйте ZIP и запустите HYNOLAG-Setup.exe. Установщик пока без цифровой подписи. Внутри Qt, Python и автономная база городов. Для VPN нужна отдельная учётная запись Windscribe. Общий IP может вызвать блокировку Hypixel. Выполняйте тесты с закрытой игрой."
-          gh release edit v0.1.0-beta --repo "$GITHUB_REPOSITORY" --notes "Заменена версией 0.1.1 с исправлением поиска. Скачать новую версию https://github.com/TechNoLimitDEV/HYNOLAG/releases/tag/v0.1.1-beta"
-          gh release view v0.1.1-beta --repo "$GITHUB_REPOSITORY" --json url,assets --jq '.url, .assets[].url'
+          gh release create "v$V" HYNOLAG-Windows-x64.zip SHA256SUMS.txt HYNOLAG.update update.json update.sigstore.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "HYNOLAG $V · Windows x64" --notes "Скачайте только [HYNOLAG-Windows-x64.zip](https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/HYNOLAG-Windows-x64.zip). Распакуйте и откройте HYNOLAG-Setup.exe. Новые версии загружаются автоматически с проверкой подписи манифеста. Для перехода с 0.1.x один раз установите новый лаунчер. Установщик без подписи Authenticode. Общие IP могут вызвать блокировку Hypixel. Выполняйте тесты с закрытой игрой."
+          gh release view "v$V" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '.url, .assets[].url'
+      - name: Store rendered Windows screenshots
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: source
+      - working-directory: source
+        run: |
+          set -eu
+          if [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then exit 0; fi
+          for n in region route search setup pacific; do
+            cp "../docs/$n.png" "docs/$n.png"
+            git add "docs/$n.png"
+          done
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Refresh desktop screenshots from the tested Windows build"
+          git push origin HEAD:main
+          git rev-parse HEAD

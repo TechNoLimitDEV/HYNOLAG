@@ -109,6 +109,17 @@ class Setup {
             };
             
             if (smoke) {
+                if (Environment.GetEnvironmentVariable("HYNOLAG_CAPTURE_SETUP")=="1") {
+                    w.Show();
+                    w.UpdateLayout();
+                    var visual=(FrameworkElement)w.Content;
+                    var shot=new RenderTargetBitmap((int)visual.ActualWidth*2,(int)visual.ActualHeight*2,192,192,System.Windows.Media.PixelFormats.Pbgra32);
+                    shot.Render(visual);
+                    var png=new PngBitmapEncoder();
+                    png.Frames.Add(BitmapFrame.Create(shot));
+                    using (var output=File.Create("docs/setup.png")) png.Save(output);
+                    w.Hide();
+                }
                 string dir=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
                 try {
                     Extract(dir,null);
