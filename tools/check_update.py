@@ -1,6 +1,7 @@
 """Run a full offline upgrade on a hosted Windows runner, including signature validation."""
 import shutil
 import sys
+sys.stdout.reconfigure(encoding='utf-8')
 import tempfile
 from pathlib import Path
 from unittest.mock import patch

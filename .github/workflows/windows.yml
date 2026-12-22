@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths: ['**.py', 'installer/**', 'assets/**', 'requirements*.txt', '.github/workflows/windows.yml']
   workflow_dispatch:
+env:
+  PYTHONUTF8: "1"
 permissions:
   contents: read
 concurrency:
@@ -113,3 +115,25 @@ jobs:
           git commit -m "Refresh desktop screenshots from the tested Windows build"
           git push origin HEAD:main
           git rev-parse HEAD
+  public-check:
+    needs: [build, release]
+    runs-on: windows-latest
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check public channel from a clean Windows runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          New-Item verifier -ItemType Directory | Out-Null
+          Copy-Item (Get-Command gh.exe).Source verifier/gh.exe
+          gh attestation trusted-root | Set-Content verifier/trusted_root.jsonl -Encoding utf8NoBOM
+          python tools/check_public.py
