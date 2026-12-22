@@ -12,6 +12,9 @@ for code in ('en','ru'):
     win=Launcher()
     win.resize(1190,768)
     win.show()
+    metrics=win.next.fontMetrics()
+    assert all(metrics.inFont(c) for c in 'HYNOLAGМосква0123'), 'Missing Latin or Cyrillic glyphs'
+    assert win.next.text().startswith(language.tr('Select region','Выбрать регион'))
 
     def capture(name):
         app.processEvents()

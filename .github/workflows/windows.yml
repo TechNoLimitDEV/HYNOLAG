@@ -38,7 +38,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
       - run: python tools/screens.py
         env:
-          QT_QPA_PLATFORM: offscreen
+          QT_QPA_PLATFORM: windows
           QT_SCALE_FACTOR: '1.5'
       - run: ./installer/build.ps1
         env:
@@ -106,6 +106,33 @@ jobs:
 
           Автообновления проверяют подпись манифеста и применяются при следующем запуске. При переходе с 0.1.x один раз установи новый лаунчер. Установщик без подписи Windows Authenticode. Закрой Minecraft перед тестом. Общие адреса VPN могут вызвать защитную блокировку Hypixel."
           gh release view "v$V" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '.url, .assets[].url'
+      - name: Add English guidance to archived Russian release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          for tag in v0.1.0-beta v0.1.1-beta v0.2.0; do
+            if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body --jq .body > original.md; then continue; fi
+            if grep -q '^### English' original.md; then continue; fi
+            {
+              echo '### English'
+              echo
+              echo 'Archived Windows x64 release with a Russian interface. For English and Russian, [download the latest version](https://github.com/TechNoLimitDEV/HYNOLAG/releases/latest). Extract HYNOLAG-Windows-x64.zip and run HYNOLAG-Setup.exe. Setup is unsigned. Close Minecraft before testing. Shared VPN addresses can trigger a Hypixel security lock.'
+              echo
+              if [ "$tag" = v0.2.0 ]; then
+                echo 'Version 0.2.0 introduced automatic updates with signed manifest verification. Users of 0.1.x need to install the latest launcher once.'
+              else
+                echo 'This preview predates automatic updates. Install the latest launcher once to enable them.'
+              fi
+              echo
+              echo '### Русский'
+              echo
+              echo 'Архивная версия. Для выбора языка установи [текущий выпуск](https://github.com/TechNoLimitDEV/HYNOLAG/releases/latest).'
+              echo
+              cat original.md
+            } > notes.md
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+          done
       - name: Store rendered Windows screenshots
         uses: actions/checkout@v4
         with:

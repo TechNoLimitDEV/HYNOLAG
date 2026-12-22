@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 Set-Location "$PSScriptRoot\.."
-$env:QT_QPA_PLATFORM = 'offscreen'
+$env:QT_QPA_PLATFORM = "windows"
 $version = python -c "from version import VERSION;print(VERSION)"
 if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Bad version' }
 $fx = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
