@@ -1,5 +1,7 @@
 """HYNOLAG desktop launcher. All geographic lookups are local."""
 import sys
+import os
+import subprocess
 from pathlib import Path
 from qt import *
 from geography import Index, CANADA, ASSETS, COORDS, REFERENCE, ordered, km
@@ -126,7 +128,8 @@ class Launcher(QWidget):
         self.live=False
         self.nodes=list(REFERENCE)
         self.setMinimumSize(980,670)
-        self.resize(1190,768)
+        screen=QApplication.primaryScreen().availableGeometry()
+        self.resize(min(1190,screen.width()-24),min(768,screen.height()-48))
         root=layout(self,0,0)
         head=QWidget();head.setObjectName('header');head.setFixedHeight(72)
         bar=layout(head,0,13,True);bar.setContentsMargins(27,0,28,0)
@@ -308,7 +311,8 @@ class Launcher(QWidget):
         if task!='current':
             try:Client()
             except Unavailable:
-                self.note.setText('Нужен Windscribe для Windows. Открой ссылку слева и войди в свою учётную запись.')
+                self.note.setText('Для этого нужен отдельный клиент Windscribe. После входа нажми «Обновить».')
+                self.open_provider()
                 return
         self.job=Job(task,nodes,self)
         self.stack.setEnabled(False)
@@ -358,6 +362,18 @@ class Launcher(QWidget):
             except OSError:self.note.setText('Не удалось записать CSV. Выбери другую папку.')
 
     def open_provider(self):
+        winget=Path(os.environ.get('LOCALAPPDATA',''))/'Microsoft/WindowsApps/winget.exe'
+        installed=(Path(os.environ.get('ProgramW6432') or os.environ.get('ProgramFiles',r'C:\Program Files'))/'Windscribe/windscribe-cli.exe').exists()
+        if sys.platform=='win32' and winget.is_absolute() and winget.is_file() and not installed:
+            if not self.ask('Установить отдельный VPN-клиент Windscribe через диспетчер пакетов Windows?\n\nКлиент добавляет сетевой адаптер. Windows может запросить права администратора. Условия и вход в аккаунт подтверждаешь самостоятельно.'):
+                return
+            try:
+                subprocess.Popen([str(winget),'install','--id','Windscribe.Windscribe','--exact','--source','winget','--interactive'],
+                                 creationflags=subprocess.CREATE_NEW_CONSOLE)
+                self.note.setText('Заверши установку и вход в Windscribe. Затем нажми «Обновить».')
+                return
+            except OSError:
+                pass
         QDesktopServices.openUrl(QUrl('https://windscribe.com/download'))
 
     def help(self):

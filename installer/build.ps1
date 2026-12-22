@@ -12,7 +12,20 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $fx = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $src = Get-Content installer/Setup.cs -Raw -Encoding UTF8
 [IO.File]::WriteAllText("$PWD\build\Setup.cs", $src, [Text.UTF8Encoding]::new($true))
-& "$fx\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /win32icon:assets/icon.ico /out:dist/HYNOLAG-Setup.exe /resource:build/payload.zip,payload.zip /resource:installer/Setup.xaml,Setup.xaml /resource:assets/icon.png,icon.png "/reference:$fx\WPF\PresentationFramework.dll" "/reference:$fx\WPF\WindowsBase.dll" "/reference:$fx\WPF\PresentationCore.dll" /reference:System.Xaml.dll /reference:Microsoft.CSharp.dll /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll build/Setup.cs
+$opts = @(
+    '/nologo', '/target:winexe', '/platform:x64', '/optimize+',
+    "/win32icon:$PWD\assets\icon.ico", "/out:$PWD\dist\HYNOLAG-Setup.exe",
+    "/resource:$PWD\build\payload.zip,payload.zip",
+    "/resource:$PWD\installer\Setup.xaml,Setup.xaml",
+    "/resource:$PWD\assets\icon.png,icon.png",
+    "/reference:$fx\WPF\PresentationFramework.dll",
+    "/reference:$fx\WPF\WindowsBase.dll",
+    "/reference:$fx\WPF\PresentationCore.dll",
+    '/reference:System.Xaml.dll', '/reference:Microsoft.CSharp.dll',
+    '/reference:System.Windows.Forms.dll', '/reference:System.IO.Compression.dll',
+    '/reference:System.IO.Compression.FileSystem.dll', "$PWD\build\Setup.cs"
+)
+& "$fx\csc.exe" @opts
 if ($LASTEXITCODE) {throw 'Installer compilation failed'}
 $test = Start-Process dist/HYNOLAG-Setup.exe -ArgumentList '--smoke' -Wait -PassThru
 if ($test.ExitCode) {
