@@ -1,0 +1,3 @@
+-r requirements.txt
+pyinstaller==6.16.0
+geonamescache==3.0.0

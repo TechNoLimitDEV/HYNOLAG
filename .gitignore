@@ -10,3 +10,4 @@ dist/
 *.exe
 *.zip
 *.log
+assets/cities.db
