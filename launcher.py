@@ -244,11 +244,13 @@ class Launcher(QWidget):
     def search_changed(self):
         self.found=self.index.search(self.query.text())
         self.scope.setText(('РЕЗУЛЬТАТЫ' if self.found else 'НИЧЕГО НЕ НАЙДЕНО') if self.query.text() else 'ГОРОДА МИРА')
+        self.places.blockSignals(True)
         self.places.clear()
         for p in self.found:
             sub=COUNTRIES.get(p.cc,p.cc)+'  ·  '+TYPES[p.kind]
             if p.admin:sub+=' '+p.admin
             item(self.places,p.cc,p.title,sub,'')
+        self.places.blockSignals(False)
         self.next.setEnabled(bool(self.found))
         if self.found:self.places.setCurrentRow(0)
         else:
@@ -256,25 +258,27 @@ class Launcher(QWidget):
             for metric in self.metrics:metric.setText('—')
 
     def preview(self,i):
-        if i<0:return
+        if not 0<=i<len(self.found):return
         self.origin=self.found[i]
         self.render_node(ordered(self.origin,self.nodes)[0])
         self.status.setText('●  Предпросмотр')
 
     def relist(self):
         self.choices=ordered(self.origin,self.nodes)
+        self.servers.blockSignals(True)
         self.servers.clear()
         self.routeinfo.setText(('Список Windscribe' if self.live else 'Справочный список')+
                                '   ·   '+str(len(self.choices))+' узлов в США и Канаде')
         for n in self.choices:
             distance=km(self.origin.point,COORDS[n.city])
             item(self.servers,'CA' if n.city in CANADA else 'US',n.city,n.nickname,f'{distance:,.0f} км'.replace(',',' '))
+        self.servers.blockSignals(False)
         self.servers.setCurrentRow(0)
         self.run.setText('Сравнить маршруты' if self.live else 'Найти доступные узлы')
         self.connect.setEnabled(self.live)
 
     def focus_node(self,i):
-        if i>=0:
+        if 0<=i<len(self.choices):
             self.render_node(self.choices[i])
             self.status.setText('●  Выбранный узел' if i else '●  Ближайший узел')
 
@@ -400,8 +404,13 @@ if __name__=='__main__':
     app=application()
     win=Launcher()
     if '--smoke' in sys.argv:
+        win.show()
+        app.processEvents()
         win.advance()
-        win.grab()
+        app.processEvents()
+        if win.grab().isNull() or win.index.db is None or not win.index.search('Novosibirsk'):
+            sys.exit(2)
+        win.close()
         sys.exit(0)
     win.show()
     sys.exit(app.exec())

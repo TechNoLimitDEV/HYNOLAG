@@ -28,7 +28,7 @@ jobs:
           if-no-files-found: error
   preview:
     needs: build
-    if: github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Publish Windows beta 0.1.0')
+    if: github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Publish Windows beta 0.1.1')
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -43,5 +43,6 @@ jobs:
           set -eu
           zip -9 HYNOLAG-Windows-x64.zip HYNOLAG-Setup.exe
           sha256sum HYNOLAG-Windows-x64.zip | tee SHA256SUMS.txt
-          gh release create v0.1.0-beta HYNOLAG-Windows-x64.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "HYNOLAG 0.1.0 Beta · Windows x64" --notes "Распакуйте ZIP и запустите HYNOLAG-Setup.exe. Установщик пока без цифровой подписи. Внутри Qt, Python и автономная база городов. Для VPN нужна отдельная учётная запись Windscribe. Общий IP может вызвать блокировку Hypixel. Выполняйте тесты с закрытой игрой."
-          gh release view v0.1.0-beta --repo "$GITHUB_REPOSITORY" --json url,assets --jq '.url, .assets[].url'
+          gh release create v0.1.1-beta HYNOLAG-Windows-x64.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "HYNOLAG 0.1.1 Beta · Windows x64" --notes "Распакуйте ZIP и запустите HYNOLAG-Setup.exe. Установщик пока без цифровой подписи. Внутри Qt, Python и автономная база городов. Для VPN нужна отдельная учётная запись Windscribe. Общий IP может вызвать блокировку Hypixel. Выполняйте тесты с закрытой игрой."
+          gh release edit v0.1.0-beta --repo "$GITHUB_REPOSITORY" --notes "Заменена версией 0.1.1 с исправлением поиска. Скачать новую версию https://github.com/TechNoLimitDEV/HYNOLAG/releases/tag/v0.1.1-beta"
+          gh release view v0.1.1-beta --repo "$GITHUB_REPOSITORY" --json url,assets --jq '.url, .assets[].url'

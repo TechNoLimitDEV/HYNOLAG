@@ -1,6 +1,8 @@
 import os
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 import unittest
+import sys
+from unittest.mock import patch
 from pathlib import Path
 from xml.etree import ElementTree
 from geography import ASSETS, Index, REFERENCE, ordered, km
@@ -32,6 +34,10 @@ class Geography(unittest.TestCase):
 
     def test_window(self):
         app=application()
+        errors=[]
+        hook=patch.object(sys,'excepthook',lambda typ,err,tb:errors.append(str(err)))
+        hook.start()
+        self.addCleanup(hook.stop)
         win=Launcher()
         win.show()
         app.processEvents()
@@ -44,4 +50,11 @@ class Geography(unittest.TestCase):
         win.query.setText('Nonexistent-test-city-338863')
         win.advance()
         self.assertFalse(win.next.isEnabled())
+        win.query.setText('Москва')
+        win.advance()
+        win.nodes=win.nodes[:1]
+        win.relist()
+        self.assertEqual(win.servers.count(),1)
         win.close()
+        app.processEvents()
+        self.assertEqual(errors,[])
