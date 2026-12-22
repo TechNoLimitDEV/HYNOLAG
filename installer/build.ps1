@@ -30,6 +30,7 @@ if ($LASTEXITCODE) {throw 'Installer compilation failed'}
 $test = Start-Process dist/HYNOLAG-Setup.exe -ArgumentList '--smoke' -Wait -PassThru
 if ($test.ExitCode) {
   if (Test-Path smoke-error.log) {Get-Content smoke-error.log}
+  Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='.NET Runtime';StartTime=(Get-Date).AddMinutes(-4)} -MaxEvents 3 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Message
   throw "Smoke test failed ($($test.ExitCode))"
 }
 Get-FileHash dist/HYNOLAG-Setup.exe

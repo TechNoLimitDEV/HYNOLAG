@@ -35,7 +35,7 @@ class Setup {
                     if (entry.Name.Length == 0) continue;
                     Directory.CreateDirectory(Path.GetDirectoryName(path));
                     entry.ExtractToFile(path, false);
-                    progress.Report(++count*100/zip.Entries.Count);
+                    if(progress!=null) progress.Report(++count*100/zip.Entries.Count);
                 }
             }
             if (!File.Exists(Path.Combine(staging,"HYNOLAG.exe"))) throw new InvalidDataException();
@@ -56,6 +56,15 @@ class Setup {
     }
     [STAThread]
     static int Main(string[] args) {
+        try {
+            return Start(args);
+        } catch(Exception e) {
+            if(args.Length>0) File.WriteAllText("smoke-error.log",e.ToString());
+            else MessageBox.Show(e.ToString(),"HYNOLAG");
+            return 1;
+        }
+    }
+    static int Start(string[] args) {
         bool smoke=args.Length==1 && args[0]=="--smoke";
         try {
             var app=new Application();
@@ -98,11 +107,11 @@ class Setup {
                     }
                 }
             };
-            var report=new Progress<int>(v=>progress.Value=v);
+            
             if (smoke) {
                 string dir=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
                 try {
-                    Extract(dir,report);
+                    Extract(dir,null);
                     using(var proc=Process.Start(Path.Combine(dir,"HYNOLAG.exe"),"--smoke")){
                         if (!proc.WaitForExit(60000)) {proc.Kill();return 3;}
                         return proc.ExitCode;
@@ -118,6 +127,7 @@ class Setup {
                 install.IsEnabled=browse.IsEnabled=drives.IsEnabled=check.IsEnabled=false;
                 info.Text="Устанавливаю HYNOLAG…";
                 try {
+                    var report=new Progress<int>(v=>progress.Value=v);
                     await Task.Run(()=>Extract(dir,report));
                     if (check.IsChecked==true) {
                         try {Link(dir);} catch(Exception) {MessageBox.Show("Не удалось создать ярлык. Папка: "+dir);}
