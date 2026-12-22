@@ -9,9 +9,9 @@
   <p><a href="https://github.com/TechNoLimitDEV/HYNOLAG/releases/latest">Latest release</a>　·　<a href="#installation">Install</a>　·　<a href="#examples">Ping examples</a>　·　<a href="#troubleshooting">Troubleshooting</a></p>
 </div>
 
-![HYNOLAG route selection. Toronto is the closest reference node to Moscow in this list. The globe shows the path and the bottom panel separates the estimate from measured Pong.](docs/route.png)
+![HYNOLAG country preview before the live SSTP directory loads](docs/route.png)
 
-**Start with Test network.** In about a minute, HYNOLAG shows how quickly the Minecraft server list responds from your PC. If your usual connection takes a long detour, you can compare it with routes through the US or Canada. HYNOLAG measures the direct route again at the end so you can see whether the improvement held up.
+**Quick start** · Create a local profile → select a region or use **Where am I?** → **Servers** → select a VPN Gate relay → **Connect**. Wait for the Hypixel status check before joining. Comparing several routes is optional.
 
 > [!IMPORTANT]
 > **Download only [HYNOLAG-Windows-x64.zip](https://github.com/TechNoLimitDEV/HYNOLAG/releases/latest/download/HYNOLAG-Windows-x64.zip).** It contains one installer with Python, Qt and the city database included. Your first test requires no VPN, GitHub account or Minecraft password.
@@ -19,7 +19,7 @@
 > [!WARNING]
 > **Close Minecraft before comparing routes.** Signing into Hypixel from a shared VPN address may trigger a security lock. Read the [Hypixel forum discussion](https://hypixel.net/threads/vpn-usage.2534033/) and [official account security guidance](https://support.hypixel.net/hc/en-us/articles/23957902741394-How-to-Handle-Suspicious-Activity-Account-Blocks-and-Keep-Your-Account-Secure). HYNOLAG can test the server list while you stay signed out.
 
-**Language** · English is selected on first use. Click **Русский** at the top of Setup or the desktop window to switch to Russian. Use **English** to switch back. In [CMD](#cmd), type **2** and press Enter for Russian. All three interfaces remember the same preference for your Windows profile. Windows controls the language of system dialogs. Node names match Windscribe.
+**Language** · English is selected on first use. Click **Русский** at the top of Setup or the desktop window to switch to Russian. Use **English** to switch back. In [CMD](#cmd), type **2** and press Enter for Russian. All three interfaces remember the same preference for your Windows profile. Windows controls the language of system dialogs.
 
 ## Quick navigation
 
@@ -81,23 +81,22 @@ Compare the **Hash** field with [SHA256SUMS.txt](https://github.com/TechNoLimitD
 
 </details>
 
+## Profile and 2FA
+
+![Create a local profile](docs/signup.png)
+
+Enter your email, nickname and a new password of at least 12 characters. Your email serves as a login. No email is sent. Use a password distinct from your Microsoft password. The profile belongs to the current Windows user. It has no cloud sync or email password reset.
+
+Click your nickname → **Set up 2FA**. Scan the QR code in a TOTP authenticator or type the key manually. Confirm with your HYNOLAG password and the six-digit code. Save the six single-use recovery codes separately. Each works with your password. Wait for a fresh code if signing in right after setup. Disabling 2FA requires a password and a valid code. Five failed attempts temporarily pause login.
+
 ## Region
 
-![First launch with city and region search, coordinate input, a list of world cities and a rotatable globe](docs/region.png)
+![Manual and automatic location selection](docs/region.png)
 
-1. Start typing in **City, region or 55.76, 37.62**. Try `Moscow`, `Москва` or `Toronto`.
-2. Choose a matching result. If several places share a name, check the country code and whether the entry represents a city or a region.
-3. Click **Select region** or double-click the row you want.
-4. To choose another place, click **← Region** at the upper left on the second screen.
+- **Where am I?** With your permission [FreeIPAPI](https://freeipapi.com/docs/api-reference/get-ip-info) receives an HTTPS request and sees your public IP. No account data is sent. Check the approximate city or region that appears. A VPN may show its exit city.
+- **Manual entry** works offline. Enter a city, region or coordinates such as `Moscow`, `Москва`, `Toronto` or `55.76, 37.62`. Verify the country and select the correct row.
+- Press **Servers**. The next login opens your saved region and selects the last successful relay if still available. You control when the VPN starts. Click **← Region** to change your selection.
 
-<details>
-<summary><strong>See a search example and learn why a local node can show 0 ms</strong></summary>
-
-![Search for Toronto where the player and the example node share a city](docs/search.png)
-
-When both ends use the same city centre, the map may show 0 km and 0.0 ms. That reflects the coordinate calculation. Wi-Fi, access networks and equipment add latency even across the street. Use **Test network** to measure your connection.
-
-</details>
 
 The offline index includes **223,424 GeoNames city and settlement records**, **4,556 Natural Earth administrative regions** and additional IANA points. It covers every continent, including Antarctica. The short list on first launch is a set of examples. Individual settlements or spelling variants may be missing. Search works without asking Windows for your location.
 
@@ -116,48 +115,21 @@ You can stop here. Try the same test using Wi-Fi and Ethernet, or in the morning
 
 ## Comparison
 
-### Why try a node?
+### One-click connection
 
-A node is an intermediate computer that can forward your traffic. Its provider might have a shorter path to the next network. The extra hop can also add delay. HYNOLAG tests the complete path to the Minecraft status response before comparing it with your usual connection.
+1. **Servers** fetches the [VPN Gate directory](https://www.vpngate.net/en/). Country previews are illustrative. Connect becomes available once SSTP endpoints load. No separate VPN account is required.
+2. Select a relay. Click **Est. ping** to switch between distance and estimated RTT. Relays in the same country can share an estimate. Mbps refers to published relay throughput. Your connection may differ.
+3. Press **Connect** before joining. Windows creates a temporary SSTP profile. HYNOLAG checks the routes and displays a quick before/after reading. If verification fails or Hypixel does not reply via VPN, it attempts to remove the tunnel. Try another relay. Press **Disconnect** if the direct route was faster.
+4. **Play on Hypixel** lets you copy `mc.hypixel.net` to Multiplayer → Direct Connection in Minecraft Java. For automatic joining with [Prism Launcher](https://prismlauncher.org/wiki/getting-started/command-line-interface/), select your installed prismlauncher.exe and enter the instance folder name. Starting a route does not launch Minecraft.
+5. Keep HYNOLAG open while playing. **Disconnect** or a normal window close removes the temporary profile. After a crash check Settings → Network & Internet → VPN and disconnect the remaining `HYNOLAG-…` profile.
 
-![Tokyo as the origin with Seattle first in the reference list by distance](docs/pacific.png)
+**What travels through the relay.** HYNOLAG adds /32 routes to current public IPv4 addresses of `mc.hypixel.net` using [Windows SSTP](https://www.vpngate.net/en/howto_sstp.aspx). Any application using those IPs may use the tunnel. IPv6, a different game endpoint or DNS changes after connection can leave the game on the normal network. Reconnect before joining if DNS changes. Changing routes in a running session can disconnect the game.
 
-Drag the globe to rotate it. Double-click to centre the selected route. The line links the cities for orientation. Actual fibre cables follow different paths.
+**Limitations.** Volunteers operate relays and may log traffic. Availability, data allowance, speed and ping improvement are not guaranteed. A shared IP can trigger an account security lock. You can play directly.
 
-### Set up optional VPN testing
+**Compare** tests a direct control, the selected relay, up to two other countries with low estimates, then a second direct control. Approve the temporary changes and leave Minecraft closed. A star marks a candidate that passed both controls. Click **Stop** to interrupt testing.
 
-This feature needs the [Windscribe desktop client for Windows](https://windscribe.com/download) and a personal account. HYNOLAG supports the [free plan](https://windscribe.com/features/use-for-free). Windscribe controls server availability, regional access and data allowances. A browser extension alone cannot provide this integration.
-
-1. **Close the game.** If you control the PC through Remote Desktop, wait until you have local access. Network changes may interrupt your session.
-2. Click **Find available nodes**. If the client is missing, HYNOLAG offers to start installation with WinGet where available, or opens the official site. Review any installation prompts and sign in yourself.
-3. Keep Windscribe open with the VPN disconnected. Your password stays with Windscribe.
-4. Return to HYNOLAG and select **Refresh nodes**. Look for **Windscribe list** under the city. **Reference list** means availability has yet to be verified.
-5. Pick a node and select **Compare routes**. Review the proposed cities in the confirmation window. Continue only if temporary changes to this PC's connection are acceptable.
-6. Leave both apps open for several minutes. Avoid manual VPN changes and downloads during the test.
-
-**What happens automatically?** HYNOLAG measures your direct route, tests the selected node and up to two additional nearby cities, checks that temporary connections are closed and repeats the direct test. If too few replies arrive in the first series, the VPN stays off.
-
-**Need to stop?** Click **Stop** and wait for the pending request to finish. If the program closes unexpectedly, check the VPN status in Windscribe. Keep VPN security features enabled.
-
-### Which apps change routes?
-
-A VPN can affect **the entire PC**, including Discord, your browser and background services. These also use your data allowance. To isolate diagnostics, read [Windscribe's guide to split tunnelling on Windows](https://windscribe.com/knowledge-base/articles/how-to-enable-split-tunneling-on-windows).
-
-In Inclusive mode, include the process performing the test. For the desktop app that is **HYNOLAG-Client.exe** inside the active `app-…` folder. Its path may change after an update. If only that process is included, Minecraft keeps its existing path. Some split tunnel modes prevent HYNOLAG from confirming that the local socket address changed.
-
-**Connect** activates the selected node after separate confirmation. Closing HYNOLAG leaves that connection active. Use **Disconnect** or disconnect in Windscribe to return to the usual network. For account safety, restore your regular connection before signing into Hypixel.
-
-<details>
-<summary><strong>Why are there ten examples? Which ones are in Canada?</strong></summary>
-
-| Country | Reference examples |
-| --- | --- |
-| Canada · CA | Toronto / The 6, Toronto / Comfort Zone |
-| United States · US | New York / Empire, New York / Inside Job, Seattle / Cobain, Los Angeles / Dogg, Atlanta / Peachtree, Dallas / BBQ, Miami / Snow, Miami / Vice |
-
-A city may have several named nodes. After a refresh, the app shows recognised US and Canadian locations reported by the client. It filters out marked paid, disabled and unrecognised entries. The app recognises 39 node cities across both countries, including Montreal, Calgary, Vancouver and Ottawa. Availability depends on your plan and the current list. The ten examples alone grant no VPN access.
-
-</details>
+![Country preview for Tokyo](docs/pacific.png)
 
 ## Results
 
@@ -165,15 +137,15 @@ Start with the **median Pong**, then check **p90** and the reply count. A connec
 
 | Display | How to read it |
 | --- | --- |
-| Node and distance | The intermediate city and the great-circle distance between the two map points |
-| Min. RTT to node | Estimated round trip over an ideal fibre path at 200,000 km/s. The onward path from the node to the game server is excluded |
-| Pong Hypixel | Median of the first measurement series. A dash before the test means there is no measurement yet |
+| Node and distance | Relay country and approximate great-circle distance to its centre |
+| Est. via VPN | Estimated latency via the relay country to a reference location in Chicago. Both legs are shown on the globe |
+| Network Pong | A single reply after Connect or the first series median after a full test |
 | Median | Middle of the sorted successful replies. Lower means a faster typical response |
 | p90 | With 12 successful replies, this is the second-highest result. Useful for spotting recurring spikes |
 | 11 out of 12 | One request failed to return a valid response in time. Rate limits or service availability can also cause this |
 | Retest | The node passed the filters. Run another test at a different time. The app leaves the choice of whether to connect to you |
 
-**Moscow example.** The first screenshot shows about 7,484 km to Toronto. The calculation gives 2 × 7,484 / 200,000 seconds, or 74.8 ms. That covers only the ideal round trip to the city of the node. Your real traffic passes through your router, carriers, cable routes and other equipment. Toronto can come first by distance while New York wins on measured latency.
+**Model.** Use `8 + (d1 + d2) × k / 100` ms for distances in kilometres to the relay country centre and onward to Chicago. Fibre speed is assumed to be 200,000 km/s. The 8 ms overhead and initial path stretch k = 1.35 are heuristics. For sufficiently long paths a successful baseline adjusts k between 1 and 2. Chicago is a geographic reference. Actual ingress and carrier paths can differ. Use measured Pong when deciding.
 
 <details>
 <summary><strong>How HYNOLAG selects a candidate</strong></summary>
@@ -220,14 +192,14 @@ Open the installation folder and run **HYNOLAG-CMD.exe**. If all you see is a de
 **First run in English** · Press **1**, then **Enter** at the language prompt. At the next menu type **3** and press **Enter**. These are the three lines to look for.
 
 ~~~text
-1. Automatically test free Windscribe nodes in the US and Canada
+1. Automatically test free VPN Gate nodes
 2. Manually compare any available connection
 3. Measure only, keeping network settings unchanged
 ~~~
 
 | Mode | Action |
 | --- | --- |
-| 1 | Automatic Windscribe test. Enter up to three node numbers separated by spaces or accept the suggested selection from the client list. Use the desktop app for distance-based selection |
+| 1 | Automatic VPN Gate test. Enter up to three node numbers separated by spaces or accept the suggested selection from the directory. Use the desktop app for distance-based selection |
 | 2 | Manual comparison. The app tells you when to connect and disconnect an available node yourself |
 | 3 | Measure the current network only. Recommended for your first run |
 
@@ -253,25 +225,25 @@ There is no always-on service when the app is closed. Leave a few gigabytes avai
 | My city is missing or the wrong place is selected | Start with two letters, try another spelling and check the country. Enter approximate coordinates if needed |
 | Pong shows a dash | Select a city and run **Test network**. Selecting a node only changes the map estimate |
 | No replies or DNS error | Check internet access, then try the Minecraft server list with the VPN off. The network needs IPv4 and outbound TCP 25565. Consult your network administrator if restricted |
-| No nodes or a sign-in prompt | Open Windscribe desktop, sign in, disconnect the active VPN and refresh nodes. For an incompatible client format, try manual mode 2 in CMD |
+| Empty server list or disabled Connect | Refresh nodes and check VPN Gate availability. For SSTP errors try another relay. Windows VPN components and permissions are required |
 | Unstable results or no candidate | Pause downloads, check Wi-Fi and split tunnelling, then repeat over Ethernet. Your direct route may already be best |
-| VPN stayed on after exit | Open Windscribe and disconnect manually. Do this before signing into the game |
+| VPN stayed on after a crash | Disconnect and remove only the named HYNOLAG profile in Windows VPN settings |
 | Update deferred | Check system time, GitHub access, disk space and write permission. Reopen the shortcut later. For recurring failures install the latest official ZIP |
 | Lower ping but hits still feel delayed | Check p90 spikes and FPS. Server processing and match conditions can affect how actions register |
 
 ### Data and privacy
 
-City search runs locally. Tests use DNS and connections to Hypixel. Updates use GitHub. Those services see the connecting address. VPN traffic passes through the VPN provider. HYNOLAG never asks for a Minecraft password or uploads reports to the developer.
+Manual city search is local. Opening Servers contacts VPN Gate. Tests use DNS and Hypixel. Updates use GitHub. These services see the connecting address. Profiles are stored in `%LOCALAPPDATA%\HYNOLAG\profiles.db`. Profile payloads use password-derived encryption and Windows DPAPI. The email hash index, salt and login counters are outside the encrypted payload. Local 2FA protects GUI sign-in. It cannot protect against full control of the Windows account. Never share keys, codes, the database or QR images.
 
 CSV includes route, sample number, TCP and Pong times in milliseconds and the error stage (`tcp`, `status` or `pong`). The separator is a semicolon. Socket IP addresses are omitted. Inspect your file before sharing it.
 
 **Need help?** [Open an issue](https://github.com/TechNoLimitDEV/HYNOLAG/issues/new) in English or Russian. Include the app version, Windows version, connection type, steps and error text. Keep home addresses, IPs, passwords and tokens private.
 
-**Uninstall.** Disconnect the VPN, close HYNOLAG and save any CSV files you want to keep elsewhere. Delete the installation folder and desktop shortcut. The language preference is stored in `%LOCALAPPDATA%\HYNOLAG\language.txt`. Windscribe is installed and removed separately.
+**Uninstall.** Disconnect the VPN, close HYNOLAG and save any CSV files you want to keep elsewhere. Delete the installation folder and desktop shortcut. The language preference is stored in `%LOCALAPPDATA%\HYNOLAG\language.txt`. Deleting profiles.db removes all local profiles and 2FA settings under this Windows account.
 
 ## Development
 
-Setup uses C# and WPF/XAML. The desktop app uses Python and Qt Widgets through PySide6. Both desktop and console share the network and comparison code. The [Windscribe CLI](https://github.com/Windscribe/Desktop-App/blob/master/skills/windscribe-cli/SKILL.md) integration expects a supported English status format. To run from source, use Windows x64, Python 3.12 and PowerShell.
+Setup uses C# and WPF/XAML. The desktop app uses Python with PySide6. VPN routes use Windows PowerShell, VpnClient, NetTCPIP and rasdial. To run from source, use Windows x64, Python 3.12 and PowerShell.
 
 ~~~powershell
 py -3.12 -m venv .venv
@@ -288,6 +260,6 @@ For a new release, increment `VERSION` in [version.py](version.py). On the main 
 
 ### Commercial use
 
-HYNOLAG operates no relay network. Users bring their own Windscribe accounts. Before commercial distribution, check [Windscribe terms](https://windscribe.com/terms), secure the relevant permissions and review [component and data licences](NOTICES.md). The package includes no right to resell the VPN service. This is an independent project with no official affiliation with Hypixel, Mojang, Microsoft or Windscribe.
+HYNOLAG does not operate a relay network. Review [VPN Gate](https://www.vpngate.net/en/), operator restrictions and [component and data licences](NOTICES.md) before distribution.
 
 [Back to guide](#quick-navigation) · [Русский](README.ru.md) · [Download for Windows](https://github.com/TechNoLimitDEV/HYNOLAG/releases/latest/download/HYNOLAG-Windows-x64.zip)
