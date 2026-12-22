@@ -1,6 +1,6 @@
 # HYNOLAG · Third-party notices
 
-HYNOLAG is independent software. It is not sponsored by Hypixel, Mojang, Microsoft or Windscribe. No Windscribe software, credentials, subscription or resale rights are included. A separate account and compatible desktop client are required for optional tunnel management. See https://windscribe.com/terms.
+HYNOLAG is independent software. It is not affiliated with Hypixel, Mojang, Microsoft, the University of Tsukuba or VPN Gate. Public SSTP endpoints are supplied by [VPN Gate volunteers](https://www.vpngate.net/en/). Operators can log traffic. No third-party VPN is bundled.
 
 The embedded geographical index is derived from GeoNames via geonamescache 3.0.0 (population setting 500). City names and aliases were normalized, indexed, and combined with an independent atlas. GeoNames data is licensed under CC BY 4.0, https://www.geonames.org/ and https://creativecommons.org/licenses/by/4.0/. Data may be incomplete or out of date. Map mask and regional reference points are derived from public-domain Natural Earth data, as simplified in the QGIS world_map.gpkg. Additional city locations are from the public-domain IANA tzdata zone.tab. Displayed boundaries and geographical names are for navigation only.
 
@@ -14,7 +14,7 @@ Automatic release authentication uses a separate copy of the GitHub CLI under th
 
 # HYNOLAG · Сведения о компонентах
 
-HYNOLAG — независимый проект. Hypixel, Mojang, Microsoft и Windscribe его не спонсируют. Программа не включает клиент Windscribe, учётную запись, подписку или право перепродажи. Для управления туннелем нужен отдельный совместимый клиент и личный аккаунт. См. [условия Windscribe](https://windscribe.com/terms).
+HYNOLAG — независимый проект. Он не связан с Hypixel, Mojang, Microsoft, Университетом Цукубы и VPN Gate. Публичные узлы SSTP предоставляют [добровольцы VPN Gate](https://www.vpngate.net/en/). Операторы могут вести журналы трафика. Сторонний VPN-клиент в комплект не входит.
 
 Справочник использует [GeoNames](https://www.geonames.org/) по [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) через geonamescache 3.0.0 с порогом населения 500. Имена и варианты написания нормализованы, индексированы и дополнены данными атласа. Возможны пропуски и устаревшие сведения. Маска суши и региональные точки получены из общедоступных данных Natural Earth в QGIS world_map.gpkg. Дополнительные точки взяты из IANA tzdata zone.tab. Границы и названия служат для навигации.
 
@@ -23,3 +23,9 @@ HYNOLAG — независимый проект. Hypixel, Mojang, Microsoft и W
 Перед коммерческим распространением проверьте состав сборки и обязательства по предоставлению исходного кода или используйте подходящую коммерческую лицензию Qt. Соглашение о перепродаже стороннего VPN отсутствует.
 
 Проверка обновлений использует отдельную копию [GitHub CLI](https://github.com/cli/cli) по лицензии MIT и корни доверия Sigstore, включённые в выпуск. Подпись Windows Authenticode оформляется отдельно.
+
+## Local profiles and optional services / Локальные профили и дополнительные сервисы
+
+- Profile encryption uses [cryptography](https://cryptography.io/) under the BSD option, with CFFI and pycparser. Windows protection uses the [pywin32](https://github.com/mhammond/pywin32) bindings to DPAPI. Authenticator setup uses [PyOTP](https://github.com/pyauth/pyotp) and [qrcode](https://github.com/lincolnloop/python-qrcode). Distribution notices are provided in `licenses/`.
+- [FreeIPAPI](https://freeipapi.com/docs/api-reference/get-ip-info) receives an HTTPS request only after opt-in. The optional [Prism Launcher CLI](https://prismlauncher.org/wiki/getting-started/command-line-interface/) uses the player's own installation. Neither application nor any Minecraft binaries are bundled.
+- Для локальных профилей используются cryptography, CFFI, pycparser, pywin32, PyOTP и qrcode. Тексты лицензий поставляются в папке `licenses/`. Запрос к FreeIPAPI отправляется только с согласия пользователя. Для автовхода нужен установленный пользователем Prism Launcher. Игра и сторонние лаунчеры в комплект не входят.

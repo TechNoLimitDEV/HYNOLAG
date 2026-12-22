@@ -8,12 +8,19 @@ import time
 HOST, PORT = 'mc.hypixel.net', 25565
 
 
-def resolve():
+def destinations():
+    found = []
     for item in socket.getaddrinfo(HOST, PORT, socket.AF_INET, socket.SOCK_STREAM):
         address = item[4][0]
-        if ipaddress.ip_address(address).is_global:
-            return address
-    raise OSError("no public IPv4")
+        if ipaddress.ip_address(address).is_global and address not in found:
+            found.append(address)
+    if not found or len(found)>32:
+        raise OSError("no usable public IPv4 set")
+    return found
+
+
+def resolve():
+    return destinations()[0]
 
 
 def varint(n):

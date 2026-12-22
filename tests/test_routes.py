@@ -5,23 +5,13 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch, Mock
 
-from windscribe import Client, Exit, Unavailable, RestoreError, candidates, shortlist
+from tunnel import Client, Exit, Unavailable, RestoreError, shortlist
+from worker import Job
 import routes
 
-LISTING = """US East - Chicago - Cub (Pro)
-US East - New York - Empire (10 Gbps)
-Canada East - Toronto - The 6
-Canada East - Toronto - Comfort Zone
-US East - Boston - MIT (Disabled)
-US East - Miami - Snow (Pro) (10 Gbps)
-US East - New York - -n
-US East - New York - Abc & echo
-US East - Dallas - 123 (Unknown)
-Germany - Frankfurt - Castle
-"""
-OFF = 'Login:      Logged in\nConnection:  Disconnected\n'
-ON = 'Login: Logged in\nConnection: Connected to New York\nIP: 192.0.2.1 (VPN)\n'
-NODE = Exit('New York', 'Empire')
+NODE=Exit('United States','vpn123.opengw.net:1254')
+LISTING=[NODE, Exit('Canada','vpn124.opengw.net'), Exit('Canada','vpn125.opengw.net')]
+IPS=['1.1.1.1']
 
 
 def series(name, value, address='a'):
@@ -31,9 +21,7 @@ def series(name, value, address='a'):
 
 class Tests(unittest.TestCase):
     def test_nodes(self):
-        items = candidates(LISTING)
-        self.assertEqual(len(items), 3)
-        self.assertEqual(shortlist(items), [NODE, Exit('Toronto', 'The 6')])
+        self.assertEqual(shortlist(LISTING), LISTING[:2])
 
     def test_compare(self):
         a,b,c = series('direct',150),series('test',138,'b'),series('direct',148)
@@ -62,66 +50,73 @@ class Tests(unittest.TestCase):
             self.assertEqual(len(data.splitlines()),routes.COUNT+1)
 
     def test_already_on(self):
-        client=Client.__new__(Client)
-        client.call=Mock(return_value=ON)
+        client=Client()
+        client._run=Mock()
+        client.connect(NODE,IPS)
         with self.assertRaises(Unavailable):
-            with client.temporary(NODE):
-                self.fail('unexpected VPN change')
-        client.call.assert_called_once_with('status')
+            client.connect(LISTING[1],IPS)
+        self.assertEqual(client.node,NODE)
+        self.assertEqual(client._run.call_count,2)
 
-    @patch('time.sleep',return_value=None)
-    def test_interrupted(self,_):
-        client=Client.__new__(Client)
-        client.call=Mock(side_effect=[OFF,'',ON,'',OFF])
+    def test_bad_endpoint(self):
+        client=Client()
+        client._run=Mock()
+        for host in ('evil.test','vpn.opengw.net:0','bad&whoami.opengw.net','vpn.opengw.net;bad',''):
+            with self.assertRaises(Unavailable):
+                client.connect(Exit('Canada',host),IPS)
+        with self.assertRaises(Unavailable):
+            client.connect(NODE,['127.0.0.1'])
+        client._run.assert_not_called()
+
+    def test_interrupted(self):
+        client=Client()
+        client._run=Mock()
         with self.assertRaises(KeyboardInterrupt):
-            with client.temporary(NODE):
+            with client.temporary(NODE,IPS):
                 raise KeyboardInterrupt
-        self.assertEqual([x.args[0] for x in client.call.call_args_list],
-                         ['status','connect','status','disconnect','status'])
+        self.assertIsNone(client.node)
+        self.assertEqual(client._run.call_args.args,('remove',))
 
-    @patch('time.sleep',return_value=None)
-    def test_disconnect_failed(self,_):
-        client=Client.__new__(Client)
-        client.call=Mock(return_value=ON)
+    def test_disconnect_failed(self):
+        client=Client()
+        client._run=Mock(side_effect=[None,None,Unavailable()])
+        client.connect(NODE,IPS)
         with self.assertRaises(RestoreError):
             client.restore()
+        self.assertEqual(client.node,NODE)
 
-    @patch('time.sleep',return_value=None)
-    def test_connection_failed(self,_):
-        client=Client.__new__(Client)
-        client.call=Mock(side_effect=[OFF,Unavailable('timeout'),'',OFF])
+    def test_connection_failed(self):
+        client=Client()
+        client._run=Mock(side_effect=[None,Unavailable(),None])
         with self.assertRaises(Unavailable):
-            with client.temporary(NODE):
-                self.fail()
-        self.assertEqual(client.call.call_args_list[-2].args,('disconnect',))
+            client.connect(NODE,IPS)
+        self.assertIsNone(client.node)
+        self.assertEqual(client._run.call_args.args,('remove',))
+
+    def test_unverified_pong(self):
+        job=Job('connect',[NODE])
+        job.client._run=Mock()
+        with patch('network.destinations',return_value=IPS),patch('network.probe',return_value=dict(pong=130,source='a')):
+            with self.assertRaises(Unavailable):
+                job.perform()
+        self.assertIsNone(job.client.node)
+        self.assertEqual(job.client._run.call_args.args,('remove',))
 
     def test_declined(self):
         client=Mock()
-        client.call.return_value=LISTING
-        with patch('builtins.input',side_effect=['','']), redirect_stdout(StringIO()):
+        with patch('routes.directory',return_value=LISTING),patch('builtins.input',side_effect=['','']), redirect_stdout(StringIO()):
             routes.automatic(client)
         client.temporary.assert_not_called()
 
     def test_flow(self):
-        client=Client.__new__(Client)
-        state=[False]
-        def call(cmd,*args):
-            if cmd=='status':
-                return ON if state[0] else OFF
-            if cmd=='locations':
-                return LISTING
-            if cmd=='connect':
-                self.assertEqual(args,('Empire',))
-                state[0]=True
-            if cmd=='disconnect':
-                state[0]=False
+        client=Client()
+        client._run=Mock()
         def probe(ip):
-            return dict(tcp=10,pong=135 if state[0] else 151,source='b' if state[0] else 'a',error=None)
-        client.call=call
+            return dict(tcp=10,pong=135 if client.node else 151,source='b' if client.node else 'a',error=None)
         output=StringIO()
-        with patch('builtins.input',side_effect=['1','1','']),patch('time.sleep'), \
-             patch('network.resolve',return_value='192.0.2.1'), patch('network.probe',side_effect=probe), \
+        with patch('routes.directory',return_value=LISTING),patch('builtins.input',side_effect=['1','1','']),patch('time.sleep'), \
+             patch('network.destinations',return_value=IPS), patch('network.probe',side_effect=probe), \
              patch('routes.save'),redirect_stdout(output):
             routes.automatic(client)
-        self.assertFalse(state[0])
+        self.assertIsNone(client.node)
         self.assertIn('16.0',output.getvalue())

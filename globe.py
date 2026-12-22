@@ -5,7 +5,7 @@ import random
 from functools import lru_cache
 
 from qt import *
-from geography import ASSETS, COORDS
+from geography import ASSETS, COORDS, ANCHOR
 
 INK='#090d1d'
 MINT='#5ef6cf'
@@ -83,14 +83,15 @@ class Globe(QWidget):
     def focus(self,place,city):
         self.location=place
         self.target=city
-        a,b=place.point
-        c,d=COORDS[city]
-        self.angle=b+((d-b+180)%360-180)/2
-        # Midpoint of the shorter great-circle arc.
-        self.tilt=math.degrees(math.atan2(math.sin(math.radians(a))+math.sin(math.radians(c)),
-                          (math.cos(math.radians(a))+math.cos(math.radians(c)))*
-                          math.cos(math.radians(b-self.angle))))
-        self.tilt=max(-72,min(72,self.tilt-12))
+        # Centre the camera on all three points, with the relay in view.
+        points=[place.point, COORDS[city], ANCHOR]
+        xyz=[]
+        for lat,lon in points:
+            lat,lon=math.radians(lat),math.radians(lon)
+            xyz.append((math.cos(lat)*math.cos(lon),math.cos(lat)*math.sin(lon),math.sin(lat)))
+        x,y,z=map(sum,zip(*xyz))
+        self.angle=math.degrees(math.atan2(y,x))
+        self.tilt=math.degrees(math.atan2(z,math.hypot(x,y)))
         self.update()
 
     def mousePressEvent(self,e):
@@ -180,14 +181,31 @@ class Globe(QWidget):
         if not self.location:return
         src,front=project(*self.location.point)
         dst,back=project(*COORDS[self.target])
-        if min(front,back)>0:
-            arc=QPainterPath(src)
-            length=math.hypot(src.x()-dst.x(),src.y()-dst.y())
-            arc.quadTo(QPointF((src.x()+dst.x())/2,max(-10,min(src.y(),dst.y())-min(146,length*.52))),dst)
+        dest,visible=project(*ANCHOR)
+
+        def leg(start,end,colour):
+            # Project the shortest great-circle route. Hide the far side of the globe.
+            def vector(point):
+                u,v=map(math.radians,point)
+                return math.cos(u)*math.cos(v), math.cos(u)*math.sin(v), math.sin(u)
+            a,b=vector(start),vector(end)
+            curve=QPainterPath()
+            prev=False
+            for i in range(81):
+                x,y,z=(v*(80-i)+w*i for v,w in zip(a,b))
+                pt,face=project(math.degrees(math.atan2(z,math.hypot(x,y))),math.degrees(math.atan2(y,x)))
+                if face>0:
+                    if prev:curve.lineTo(pt)
+                    else:curve.moveTo(pt)
+                prev=face>0
             for thick,alpha in ((16,14),(8,36),(4,84),(2,255)):
-                p.setPen(QPen(shade(MINT,alpha),thick));p.setBrush(Qt.NoBrush);p.drawPath(arc)
-            p.setPen(Qt.NoPen);p.setBrush(QColor('#edffff'));p.drawEllipse(arc.pointAtPercent(.55),3.7,3.7)
-        for pos,z,col,label,dy in [(src,front,'#c7beff',self.location.title,-44),(dst,back,MINT,self.target,15)]:
+                p.setPen(QPen(shade(colour,alpha),thick));p.setBrush(Qt.NoBrush);p.drawPath(curve)
+        leg(COORDS[self.target],ANCHOR,'#ffcb7c')
+        leg(self.location.point,COORDS[self.target],MINT)
+        boxes=[]
+        for pos,z,col,label,dy in [(src,front,'#c7beff',self.location.title,-44),
+                                   (dst,back,MINT,self.target,15),
+                                   (dest,visible,'#ffcb7c',tr('Chicago · ref.', 'Чикаго · ориентир'),-44)]:
             if z<=0:continue
             p.setPen(Qt.NoPen)
             for r,al in ((22,28),(13,60),(7,255)):
@@ -196,6 +214,9 @@ class Globe(QWidget):
             p.setFont(font(13,True))
             label=p.fontMetrics().elidedText(label,Qt.ElideRight,156)
             bw=p.fontMetrics().horizontalAdvance(label)+24
-            box=QRectF(max(4,min(w-bw-4,pos.x()-bw/2)),max(2,min(h-32,pos.y()+dy)),bw,30)
+            for offset in (dy,15,-44,50,-79,85,-114):
+                box=QRectF(max(4,min(w-bw-4,pos.x()-bw/2)),max(2,min(h-32,pos.y()+offset)),bw,30)
+                if not any(other.intersects(box) for other in boxes):break
+            boxes.append(box)
             p.setBrush(QColor('#11172f'));p.setPen(QPen(shade(col,158),1));p.drawRoundedRect(box,9,9)
             p.setPen(QColor(col));p.drawText(box,Qt.AlignCenter,label)

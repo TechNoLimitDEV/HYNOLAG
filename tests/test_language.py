@@ -32,7 +32,7 @@ class Languages(TestCase):
         app=application()
         w=Launcher()
         w.show()
-        self.assertIn('Select region',w.next.text())
+        self.assertIn('Servers',w.next.text())
         w.query.setText('Москва')
         w.advance()
         w.servers.setCurrentRow(3)

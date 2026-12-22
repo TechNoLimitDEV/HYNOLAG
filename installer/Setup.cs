@@ -100,7 +100,7 @@ class Setup {
                 browse.Content=T("Browse…","Другая папка");
                 check.Content=T("Create a desktop shortcut","Создать ярлык на рабочем столе");
                 install.Content=T("Install and launch","Установить и запустить");
-                info.Text=T(enInfo,"Новые версии загружаются автоматически с GitHub и применяются при следующем запуске. Для VPN нужен личный аккаунт Windscribe.");
+                info.Text=T(enInfo,"Новые версии загружаются автоматически с GitHub и применяются при следующем запуске. Для VPN используется встроенный клиент Windows.");
                 foreach (ComboBoxItem item in drives.Items)
                     item.Content=(string)item.ToolTip+T(" GB free"," ГБ свободно");
             };

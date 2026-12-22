@@ -1,20 +1,24 @@
-"""HYNOLAG desktop launcher. All geographic lookups are local."""
+"""HYNOLAG desktop launcher. Manual geographic search is local."""
 import language
 from language import tr
 import sys
-import os
-import subprocess
 import threading
+import sqlite3
+from account_ui import AccountDialog
+from profiles import Profiles, ProfileError
+from network import HOST
+from play import PlayDialog
 import queue
 import updates
 from version import VERSION
 from pathlib import Path
 from qt import *
-from geography import Index, CANADA, ASSETS, COORDS, REFERENCE, ordered, km
+from widgets import button, label, layout, line, row
+from geography import Index, COUNTRY, REFERENCE, ordered, by_ping, estimate
 from globe import Globe, mark, MINT, font
 from worker import Job
-from routes import save
-from windscribe import Client, Unavailable
+from routes import save, compare as compare_results
+from tunnel import Client, DIRECTORY
 
 
 STYLE="""
@@ -60,40 +64,6 @@ EN_TYPES={'city':'city','country':'country / territory','region':'region','point
 TYPES={'city':'город','country':'страна / территория','region':'регион','point':'координаты'}
 
 
-def label(text,name=''):
-    q=QLabel(text)
-    q.setTextFormat(Qt.PlainText)
-    q.setObjectName(name)
-    return q
-
-
-def button(text,fn,style='',height=43):
-    q=QPushButton(text)
-    q.setObjectName(style)
-    q.setFixedHeight(height)
-    q.setCursor(Qt.PointingHandCursor)
-    q.clicked.connect(lambda _:fn())
-    return q
-
-
-def layout(parent,padding=0,gap=10,h=False):
-    box=(QHBoxLayout if h else QVBoxLayout)(parent)
-    box.setContentsMargins(padding,padding,padding,padding)
-    box.setSpacing(gap)
-    return box
-
-
-def row(box):
-    bar=QWidget()
-    box.addWidget(bar)
-    return layout(bar,0,9,True)
-
-
-def line(box):
-    bar=QFrame();bar.setObjectName('rule');bar.setFixedHeight(1)
-    box.addWidget(bar)
-
-
 def item(listing,code,title,sub,trail):
     view=QWidget()
     b=layout(view,0,12,True)
@@ -112,7 +82,7 @@ def item(listing,code,title,sub,trail):
     if trail:b.addWidget(label(trail,'green'))
     entry=QListWidgetItem()
     entry.setSizeHint(QSize(0,60))
-    entry.setToolTip(title+' · '+sub)
+    entry.setToolTip(title+' · '+sub+'  '+trail)
     listing.addItem(entry)
     listing.setItemWidget(entry,view)
 
@@ -132,8 +102,18 @@ class Launcher(QWidget):
         self.setObjectName('window')
         self.setStyleSheet(STYLE)
         self.index=Index()
+        self.prism=('','')
+        self.store=Profiles()
+        self.session=None
+        self.pinned=None
+        self.distance_sort=False
+        self.baseline=None
+        self.measured={}
+        self.best=None
         self.job=None
         self.connected=None
+        self.tunnel=Client()
+        self.closing=False
         self.results=[]
         self.live=False
         self.nodes=list(REFERENCE)
@@ -153,27 +133,94 @@ class Launcher(QWidget):
             self.reader.start(700)
             QTimer.singleShot(1000,self.check_updates)
 
+    def profile(self):
+        if self.job or self.connected:
+            return
+        while True:
+            dialog=AccountDialog(self,self.store,self.session)
+            dialog.exec()
+            user=dialog.session
+            logout=dialog.logout
+            dialog.deleteLater()
+            if logout:
+                self.session=None
+                self.prism=('','')
+                self.pinned=None
+                self.nodes=list(REFERENCE)
+                self.live=False
+                self.results=[]
+                self.choices=[]
+                self.servers.clear()
+                self.clear_metrics()
+                self.profile_button.setText(tr('Profile','Профиль'))
+                self.profile_button.setToolTip('')
+                self.title.clear()
+                self.query.clear()
+                self.timer.stop()
+                self.search_changed()
+                self.place_page()
+                continue
+            if user is None:
+                self.close()
+                return
+            first=self.session is None
+            self.session=user
+            self.set_profile_text()
+            if first and user.place:
+                self.fill_place(user.place)
+                self.advance()
+            return
+
+    def set_profile_text(self):
+        if self.session:
+            nick=self.session.nick
+            self.profile_button.setText(self.profile_button.fontMetrics().elidedText(nick,Qt.ElideRight,100))
+            self.profile_button.setToolTip(tr('Profile and 2FA', 'Профиль и 2FA')+' · '+nick)
+
+    def locate(self):
+        if self.ask(tr('Find your approximate region by public IP? FreeIPAPI will see your IP address. A VPN may show its exit city. No profile details are sent.',
+                       'Определить примерный регион по внешнему IP? Сервис FreeIPAPI увидит твой IP. При включённом VPN может определиться город узла. Данные профиля не отправляются.')):
+            self.launch('locate')
+
+    def fill_place(self,place):
+        self.pinned=place
+        self.query.setText(place.title)
+        self.timer.stop()
+        self.search_changed()
+        self.query.selectAll()
+        self.query.setFocus()
+
+    def copy_address(self):
+        QApplication.clipboard().setText(HOST)
+        self.note.setText(tr('Address copied. In Minecraft Java open Multiplayer → Direct Connection and paste it.',
+                             'Адрес скопирован. В Minecraft Java открой «Сетевая игра» → «Прямое подключение» и вставь адрес.'))
+
     def switch_language(self):
         if self.job or self.connected:return
+        pinned=self.pinned
         query=self.query.text()
         self.timer.stop()
         place=self.places.currentRow()
         node=self.servers.currentRow()
         page=self.stack.currentIndex()
         rows=self.results
+        history=self.baseline,self.measured,self.best
         saved=language.choose(tr('ru','en'))
         old=self.panel
         self.outer.removeWidget(old)
         old.hide()
         old.deleteLater()
         self.build_ui()
-        self.query.setText(query)
+        self.pinned=pinned
+        self.query.setText(pinned.title if pinned else query)
         self.timer.stop()
         self.search_changed()
         if 0<=place<len(self.found):
             self.places.setCurrentRow(place)
         if page and self.found:
-            self.advance()
+            self.advance(save_place=False)
+            self.baseline,self.measured,self.best=history
+            self.relist()
             if 0<=node<len(self.choices):self.servers.setCurrentRow(node)
             self.results=rows
             self.csv.setEnabled(bool(rows))
@@ -193,7 +240,12 @@ class Launcher(QWidget):
         self.update_note=label('','small')
         bar.addWidget(self.update_note)
         bar.addSpacing(10)
-        bar.addWidget(label('mc.hypixel.net','small'))
+        self.address=button(HOST+'   ⧉',self.copy_address,'flat',34)
+        self.address.setToolTip(tr('Copy Minecraft Java address','Скопировать адрес для Minecraft Java'))
+        bar.addWidget(self.address)
+        self.profile_button=button(tr('Profile','Профиль'),self.profile,'',34)
+        self.set_profile_text()
+        bar.addWidget(self.profile_button)
         self.language_button=button(tr('Русский','English'),self.switch_language,'',34)
         bar.addWidget(self.language_button)
         bar.addWidget(button(tr('Help', 'Справка'),self.help,'',34))
@@ -218,6 +270,8 @@ class Launcher(QWidget):
         top.addWidget(label(tr('ROUTE', 'МАРШРУТ'),'section'));top.addStretch()
         self.status=label(tr('●  Preview', '●  Предпросмотр'),'green')
         top.addWidget(self.status)
+        self.play_button=button(tr('Play on Hypixel', 'Играть на Hypixel'),self.open_game,'',34)
+        top.addWidget(self.play_button)
         self.globe=Globe()
         v.addWidget(self.globe,1)
         bottom=QWidget();v.addWidget(bottom)
@@ -226,7 +280,7 @@ class Launcher(QWidget):
         bottomcol.addWidget(tray)
         metrics=layout(tray,18,12,True)
         self.metrics=[]
-        for caption in (tr('Node', 'Узел'),tr('Distance', 'Расстояние'),tr('Min. RTT to node', 'Мин. RTT до узла'),'Pong Hypixel'):
+        for caption in (tr('Node', 'Узел'),tr('Distance', 'Расстояние'),tr('Est. via VPN', 'Расчёт с VPN'),tr('Network Pong','Pong сети')):
             col=QWidget()
             b=layout(col,0,5)
             b.addWidget(label(caption,'small'))
@@ -234,11 +288,17 @@ class Launcher(QWidget):
             value.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
             self.metrics.append(value);b.addWidget(value)
             metrics.addWidget(col,1)
-        self.caption=label(tr('Estimated round trip over an ideal fibre path to the node. Run a test for measured latency.', 'Расчёт по длине дуги в оптоволокне. Реальную задержку покажет замер.'),'small')
+        self.caption=label('','small')
+        self.caption.setMinimumHeight(36)
         self.caption.setWordWrap(True)
         bottomcol.addWidget(self.caption)
         self.search_changed()
         self.place_page()
+
+    def open_game(self):
+        dialog=PlayDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def check_updates(self):
         if self.downloader and self.downloader.is_alive():return
@@ -252,7 +312,7 @@ class Launcher(QWidget):
         while not self.messages.empty():
             message=self.messages.get()
             self.update_note.setToolTip(message)
-            self.update_note.setText(self.update_note.fontMetrics().elidedText(message,Qt.ElideRight,max(140,self.width()-760)))
+            self.update_note.setText(self.update_note.fontMetrics().elidedText(message,Qt.ElideRight,max(60,self.width()-900)))
 
     def build_places(self):
         page=QWidget();self.stack.addWidget(page);b=layout(page,0,13)
@@ -263,6 +323,10 @@ class Launcher(QWidget):
         self.query=QLineEdit();self.query.setPlaceholderText(tr('City, region or 55.76, 37.62', 'Город, регион или 55.76, 37.62'))
         self.query.setFixedHeight(46);self.query.setClearButtonEnabled(True)
         b.addWidget(self.query)
+        self.where=button(tr('Where am I?', 'Где я?'),self.locate,'',38)
+        self.where.setToolTip(tr('Approximate region by IP · FreeIPAPI', 'Примерный регион по IP · FreeIPAPI'))
+        b.addWidget(self.where)
+        self.query.textEdited.connect(self.unpin)
         self.timer=QTimer(page);self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.search_changed)
         self.query.textChanged.connect(lambda _:self.timer.start(140))
@@ -271,50 +335,79 @@ class Launcher(QWidget):
         self.places=listing();b.addWidget(self.places,1)
         self.places.currentRowChanged.connect(self.preview)
         self.places.itemDoubleClicked.connect(lambda *_:self.advance())
-        self.next=button(tr('Select region    →', 'Выбрать регион    →'),self.advance,'primary',49)
+        self.next=button(tr('Servers', 'Серверы'),self.advance,'primary',49)
         b.addWidget(self.next)
 
     def build_nodes(self):
         page=QWidget();self.stack.addWidget(page);b=layout(page,0,10)
         nav=row(b)
         self.back=button(tr('←  Region', '←  Регион'),self.place_page,'flat',30);nav.addWidget(self.back);nav.addStretch()
-        nav.addWidget(label(tr('STEP 2   /   2', 'ШАГ 2   /   2'),'section'))
+        nav.addWidget(label(tr('SERVERS   /   HYPIXEL', 'СЕРВЕРЫ   /   HYPIXEL'),'section'))
         self.title=label('','heading');b.addWidget(self.title)
         self.routeinfo=label('','small');self.routeinfo.setWordWrap(True);b.addWidget(self.routeinfo)
         r=row(b)
-        r.addWidget(label(tr('NODES BY DISTANCE', 'УЗЛЫ ПО РАССТОЯНИЮ'),'section'));r.addStretch()
+        self.sort_button=button('',self.sort_routes,'flat',28)
+        r.addWidget(self.sort_button);r.addStretch()
         self.sync=button(tr('Refresh nodes', 'Обновить узлы'),lambda:self.launch('list'),'flat',28);r.addWidget(self.sync)
         self.servers=listing();b.addWidget(self.servers,1)
         self.servers.currentRowChanged.connect(self.focus_node)
-        self.run=button(tr('Compare routes', 'Сравнить маршруты'),self.compare,'primary',46);b.addWidget(self.run)
+        self.warning=label(tr('Public VPN · Relays can log traffic. Shared IPs may cause account locks. Connect before joining.',
+                              'Публичный VPN · Возможны запись трафика и блокировка за общий IP. Включай до входа в игру.'),'small')
+        self.warning.setWordWrap(True)
+        b.addWidget(self.warning)
+        self.connect=button('Connect',self.toggle,'primary',46);b.addWidget(self.connect)
         r=row(b)
         self.direct=button(tr('Test network', 'Замер сети'),lambda:self.launch('current'));r.addWidget(self.direct,1)
-        self.connect=button(tr('Connect', 'Подключить'),self.toggle);r.addWidget(self.connect,1)
+        self.run=button(tr('Compare','Сравнить'),self.compare);r.addWidget(self.run,1)
         r=row(b)
-        self.provider=button('Windscribe ↗',self.open_provider,'flat',28);r.addWidget(self.provider);r.addStretch()
+        self.provider=button('VPN Gate ↗',lambda:QDesktopServices.openUrl(QUrl(DIRECTORY)),'flat',28);r.addWidget(self.provider);r.addStretch()
         self.csv=button(tr('Save CSV', 'Сохранить CSV'),self.export,'flat',28);r.addWidget(self.csv)
         self.csv.setEnabled(False)
 
-    def advance(self):
+    def clear_metrics(self):
+        self.baseline=None
+        self.measured={}
+        self.best=None
+        self.metrics[3].setText('—')
+        self.metrics[3].setToolTip('')
+
+    def advance(self,save_place=True):
         if self.timer.isActive():
             self.timer.stop(); self.search_changed()
         if not self.found:return
+        self.clear_metrics()
         self.stack.setCurrentIndex(1)
+        self.play_button.show()
         self.title.setText(self.title.fontMetrics().elidedText(self.origin.title,Qt.ElideRight,315))
         self.metrics[3].setText('—')
         self.results=[];self.csv.setEnabled(False)
         self.relist()
-        self.note.setText(tr('Select Refresh nodes to check availability in your Windscribe client.', 'Нажми «Обновить узлы», чтобы сверить список с твоим Windscribe.') if not self.live else tr('Choose a node to compare with the direct route.', 'Выбери узел для сравнения с прямым маршрутом.'))
+        self.note.setText(tr('Choose a relay and press Connect.', 'Выбери узел и нажми Connect.'))
+        if save_place and self.session and self.session.place!=self.origin:
+            try:
+                self.store.remember(self.session,self.origin)
+            except (ProfileError,sqlite3.Error,OSError,RuntimeError,ValueError):
+                self.note.setText(tr('Region selected for this session only.', 'Регион выбран только на время сеанса.'))
+
+        if save_place and self.session:
+            self.launch('list')
 
     def place_page(self):
+        self.clear_metrics()
         self.stack.setCurrentIndex(0)
+        self.play_button.hide()
         self.note.setText(tr("Can't find your city? Enter coordinates or choose a nearby city.", 'Если города нет в списке, введи координаты или выбери ближайший город.'))
         self.query.setFocus()
         self.metrics[3].setText('—')
         self.preview(self.places.currentRow())
 
+    def unpin(self,*args):
+        self.pinned=None
+
     def search_changed(self):
-        self.found=self.index.search(self.query.text())
+        if self.pinned and self.query.text()!=self.pinned.title:
+            self.pinned=None
+        self.found=[self.pinned] if self.pinned else self.index.search(self.query.text())
         self.scope.setText((tr('RESULTS', 'РЕЗУЛЬТАТЫ') if self.found else tr('NO MATCHES', 'НИЧЕГО НЕ НАЙДЕНО')) if self.query.text() else tr('WORLD CITIES', 'ГОРОДА МИРА'))
         self.places.blockSignals(True)
         self.places.clear()
@@ -327,43 +420,83 @@ class Launcher(QWidget):
         if self.found:self.places.setCurrentRow(0)
         else:
             self.globe.location=None; self.globe.update()
+            self.caption.clear()
             for metric in self.metrics:metric.setText('—')
 
     def preview(self,i):
         if not 0<=i<len(self.found):return
         self.origin=self.found[i]
-        self.render_node(ordered(self.origin,self.nodes)[0])
+        self.render_node(by_ping(self.origin,self.nodes)[0])
         self.status.setText(tr('●  Preview', '●  Предпросмотр'))
 
-    def relist(self):
-        self.choices=ordered(self.origin,self.nodes)
+    def sort_routes(self):
+        selected=self.choices[self.servers.currentRow()]
+        self.distance_sort=not self.distance_sort
+        self.relist(selected)
+
+    def relist(self,selected=None):
+        self.choices=(ordered(self.origin,self.nodes) if self.distance_sort else
+                      by_ping(self.origin,self.nodes,self.baseline))
+        self.sort_button.setText(tr('Distance ↓↑','Расстояние ↓↑') if self.distance_sort else
+                                 tr('Est. ping ↓↑','Расчётный пинг ↓↑'))
+        self.sort_button.setToolTip(tr('Switch between distance and estimated ping',
+                                      'Переключить сортировку по расстоянию и пингу'))
         self.servers.blockSignals(True)
         self.servers.clear()
-        self.routeinfo.setText((tr('Windscribe list', 'Список Windscribe') if self.live else tr('Reference list', 'Справочный список'))+
-                               '   ·   '+str(len(self.choices))+tr(' US and Canadian nodes', ' узлов в США и Канаде'))
+        source='VPN Gate · SSTP' if self.live else tr('Preview only', 'Справочный список')
+        self.routeinfo.setText(f'{source}   ·   {len(self.choices)} '+tr('nodes', 'узл.'))
         for n in self.choices:
-            distance=km(self.origin.point,COORDS[n.city])
-            item(self.servers,'CA' if n.city in CANADA else 'US',n.city,n.nickname,tr(f'{distance:,.0f} km', f'{distance:,.0f} км').replace(',',' '))
+            path=estimate(self.origin,n,self.baseline)
+            name=n.nickname.split('.')[0]
+            sub=name+' · '+str(round(n.mbps))+' Mbps' if name else tr('Country preview','Ориентир по стране')
+            trail='≈ '+str(round(path.ms))+tr(' ms',' мс')
+            if n in self.measured:
+                sub=name+' · Pong '+str(round(self.measured[n]))+tr(' ms',' мс')
+            if n==self.best:
+                sub='★ '+sub
+            item(self.servers,COUNTRY[n.city],n.city,sub,trail)
+            if name:
+                self.servers.item(self.servers.count()-1).setToolTip(str(n)+' · '+trail)
         self.servers.blockSignals(False)
-        self.servers.setCurrentRow(0)
-        self.run.setText(tr('Compare routes', 'Сравнить маршруты') if self.live else tr('Find available nodes', 'Найти доступные узлы'))
+        self.servers.setCurrentRow(self.choices.index(selected) if selected in self.choices else 0)
+        self.run.setEnabled(self.live)
         self.connect.setEnabled(self.live)
+        self.connect.setText('Connect')
 
     def focus_node(self,i):
         if 0<=i<len(self.choices):
-            self.render_node(self.choices[i])
-            self.status.setText(tr('●  Selected node', '●  Выбранный узел') if i else tr('●  Nearest node', '●  Ближайший узел'))
+            node=self.choices[i]
+            self.render_node(node)
+            if node==self.best:
+                message=tr('★  Retest candidate','★  Проверить повторно')
+            elif i==0:
+                message=tr('Nearest node','Ближайший узел') if self.distance_sort else tr('Lowest estimate','Самая низкая оценка')
+            else:
+                message=tr('Selected node','Выбранный узел')
+            self.status.setText('●  '+message)
 
     def render_node(self,n):
         self.globe.focus(self.origin,n.city)
-        d=km(self.origin.point,COORDS[n.city])
-        for obj,value in zip(self.metrics,[n.city,tr(f'{d:,.0f} km', f'{d:,.0f} км').replace(',',' '),tr(f'{d / 100:.1f} ms', f'{d / 100:.1f} мс')]):
+        path=estimate(self.origin,n,self.baseline)
+        d=path.first_km
+        via=round(path.second_km)
+        if n in self.measured:
+            ping=round(self.measured[n])
+            prefix=tr(f'Pong via this node: {ping} ms. ',f'Pong через узел — {ping} мс. ')
+        else:
+            prefix=''
+        self.caption.setText(prefix+tr(
+            f'Estimate to Hypixel via {n.city} · {d:.0f} + {via} km. Chicago is a reference point. Actual routing may differ.',
+            f'Оценка до Hypixel через {n.city} · {d:.0f} + {via} км. Чикаго взят для расчёта. Реальный маршрут может отличаться.'))
+        for obj,value in zip(self.metrics,[n.city,tr(f'{d:,.0f} km', f'{d:,.0f} км').replace(',',' '),
+                                            '≈ '+str(round(path.ms))+tr(' ms',' мс')]):
             obj.setText(value)
             obj.setToolTip(value)
             obj.setStyleSheet('font-size:18px' if len(value)>10 else '')
 
     def ask(self,text):
         box=QMessageBox(QMessageBox.Question,'HYNOLAG',text,QMessageBox.Yes|QMessageBox.No,self)
+        box.setTextFormat(Qt.PlainText)
         box.button(QMessageBox.Yes).setText(tr('Yes','Да'))
         box.button(QMessageBox.No).setText(tr('No','Нет'))
         box.setDefaultButton(QMessageBox.No)
@@ -375,16 +508,16 @@ class Launcher(QWidget):
             self.launch('list');return
         selected=self.choices[self.servers.currentRow()]
         chosen=[selected]
-        for n in self.choices:
+        for n in by_ping(self.origin,self.nodes,self.baseline):
             if len(chosen)<3 and n.city not in [c.city for c in chosen]:chosen.append(n)
-        if self.ask(tr('Test your direct route, then ', 'Проверить сеть напрямую, затем через ')+', '.join(str(n) for n in chosen)+tr(' and then the direct route again?\n\nClose Minecraft. Shared IPs may trigger an account lock. Without split tunnelling, the VPN changes connectivity for the entire PC. Leave the VPN alone during the test. Allow several minutes.', ' и снова напрямую?\n\nЗакрой Minecraft. Общий IP может вызвать блокировку аккаунта. Без раздельного туннелирования VPN меняет подключение всего ПК. Не переключай VPN во время теста. Проверка займёт несколько минут.')):
+        if self.ask(tr('Test your direct route, then ', 'Проверить сеть напрямую, затем через ')+', '.join(str(n) for n in chosen)+tr(' and then the direct route again?\n\nClose Minecraft. Shared IPs may trigger an account lock. Volunteer relays can log connections to Hypixel. Leave the VPN alone during the test. Allow several minutes.', ' и снова напрямую?\n\nЗакрой Minecraft. Общий IP может вызвать блокировку аккаунта. Волонтёрские узлы могут вести журналы подключений к Hypixel. Не переключай VPN во время теста. Проверка займёт несколько минут.')):
             self.launch('compare',chosen)
 
     def toggle(self):
         if self.connected:
             self.launch('disconnect',[self.connected]);return
         n=self.choices[self.servers.currentRow()]
-        if self.ask(tr('Connect to Windscribe via ', 'Включить Windscribe через ')+str(n)+tr('?\n\nA shared IP can trigger an account lock on Hypixel. Without split tunnelling, the VPN affects the entire PC. After closing HYNOLAG, disconnect manually in Windscribe.', '?\n\nОбщий IP может вызвать блокировку на Hypixel. Без раздельного туннелирования VPN затронет весь ПК. После закрытия окна VPN останется включённым до отключения в Windscribe.')):
+        if self.live and n.nickname:
             self.launch('connect',[n])
 
     def launch(self,task,nodes=()):
@@ -392,16 +525,22 @@ class Launcher(QWidget):
         if self.downloader and self.downloader.is_alive() and task in ('compare','current'):
             self.note.setText(tr('Wait for the update check to finish so downloads do not affect your results.', 'Дождись завершения проверки обновлений, чтобы загрузка не повлияла на замер.'))
             return
-        if task!='current':
-            try:Client()
-            except Unavailable:
-                self.note.setText(tr('Install the separate Windscribe app, sign in and select Refresh nodes.', 'Для этого нужен отдельный клиент Windscribe. После входа нажми «Обновить узлы».'))
-                self.open_provider()
-                return
+        if task=='connect':
+            self.connect.setText(tr('Connecting…','Подключаю…'))
+            self.stop.show()
+        elif task=='disconnect':
+            self.connect.setText(tr('Disconnecting…','Отключаю…'))
         self.job=Job(task,nodes,self)
         self.stack.setEnabled(False)
         self.language_button.setEnabled(False)
+        self.profile_button.setEnabled(False)
+        self.address.setEnabled(False)
+        self.play_button.setEnabled(False)
         self.note.setText(tr('Checking the connection…', 'Проверяю подключение…'))
+        if task=='list':
+            self.note.setText(tr('Loading VPN Gate relays…','Загружаю узлы VPN Gate…'))
+        if task=='locate':
+            self.note.setText(tr('Looking up your approximate region…','Определяю примерный регион…'))
         if task in ('compare','current'):
             self.metrics[3].setText('…')
             self.stop.show()
@@ -421,25 +560,70 @@ class Launcher(QWidget):
         job.wait()
         self.job=None;job.deleteLater()
         self.stack.setEnabled(True);self.stop.hide()
+        if ok and job.task=='locate':
+            self.fill_place(result)
+            result=tr('Approximate IP location. Check the selection or type another city.',
+                      'Примерный регион по IP. Проверь выбор или введи другой город.')
         if job.task in ('current','compare'):
             self.results=job.rows
             self.csv.setEnabled(bool(self.results))
             first=self.results[0] if self.results else None
+            selected=self.choices[self.servers.currentRow()]
+            if job.task=='compare' or not self.connected:
+                self.clear_metrics()
+                if first and first.ok:
+                    self.baseline=first.median
+                if ok and job.task=='compare' and len(self.results)>2:
+                    winner,_=compare_results(self.results)
+                    self.best=winner.node if winner else None
+                    self.measured={s.node:s.median for s in self.results[1:-1]
+                                   if s.ok and not s.sources & first.sources}
+                self.relist(self.best or selected)
+            self.metrics[3].setToolTip(first.label if first else '')
             self.metrics[3].setText(tr(f'{first.median:.0f} ms', f'{first.median:.0f} мс') if first and first.times else '—')
             if self.results:
                 details='\n'.join(tr(f'{r.label}   ·   {r.median:.0f} ms   /   p90 {r.p90:.0f} ms   /   {len(r.times)} replies', f'{r.label}   ·   {r.median:.0f} мс   /   p90 {r.p90:.0f} мс   /   {len(r.times)} ответов') if r.times else r.label+tr('   ·   no replies', '   ·   нет ответов') for r in self.results)
                 QMessageBox.information(self,tr('HYNOLAG   /   Results', 'HYNOLAG   /   Результаты'),details+'\n\n'+str(result)+tr('\n\nPong measures server list latency. In-game latency may differ.', '\n\nPong относится к списку серверов. В матче задержка может отличаться.'))
-        if ok and job.task=='list':
-            self.nodes=result;self.live=True;self.relist()
-            result=tr('List refreshed. Choose a node and close Minecraft before comparing.', 'Список обновлён. Для сравнения выбери узел и закрой Minecraft.')
-        if ok and job.task in ('connect','disconnect'):
-            self.connected=job.nodes[0] if job.task=='connect' else None
-            self.connect.setText(tr('Disconnect', 'Отключить') if self.connected else tr('Connect', 'Подключить'))
-            for control in (self.run,self.sync,self.servers,self.back):
+        if job.task=='list':
+            previous=self.choices[self.servers.currentRow()] if self.live else None
+            self.live=ok
+            self.nodes=result if ok else list(REFERENCE)
+            saved=self.session.relay if self.session and self.session.place==self.origin else None
+            self.relist(previous or saved)
+            if ok:
+                result=tr('Choose a relay and press Connect before joining Hypixel.',
+                          'Выбери узел и нажми Connect до входа на Hypixel.')
+        if job.task in ('connect','disconnect') or (not ok and self.tunnel.node is not None):
+            self.connected=self.tunnel.node
+            self.connect.setText('Disconnect' if self.connected else 'Connect')
+            self.metrics[3].setText('—')
+            self.metrics[3].setToolTip('')
+            if self.connected and ok and job.task=='connect':
+                self.metrics[3].setText(str(round(job.after['pong']))+tr(' ms',' мс'))
+                self.metrics[3].setToolTip(tr('One Hypixel status reply via VPN', 'Один ответ Hypixel через VPN'))
+                if self.session:
+                    try:
+                        self.store.remember(self.session,self.origin,self.connected)
+                    except (ProfileError,sqlite3.Error,OSError,RuntimeError,ValueError):
+                        result+=tr(' · Selection not saved.', ' · Выбор не сохранён.')
+            for control in (self.run,self.sync,self.servers,self.back,self.sort_button):
                 control.setEnabled(not self.connected)
-            self.status.setText('●  '+str(self.connected) if self.connected else tr('●  Selected node', '●  Выбранный узел'))
+            if not self.connected:
+                self.status.setText(tr('●  VPN off','●  VPN выключен'))
+            elif ok:
+                self.status.setText('●  SSTP · '+self.connected.nickname.split('.')[0])
+            else:
+                self.status.setText(tr('Check Windows VPN', 'Проверь VPN Windows'))
+        self.profile_button.setEnabled(not self.connected)
+        self.address.setEnabled(True)
+        self.play_button.setEnabled(True)
         self.language_button.setEnabled(not self.connected)
         self.note.setText(str(result))
+        if self.closing:
+            if not ok and self.tunnel.node:
+                self.closing=False
+            else:
+                QTimer.singleShot(0,self.close)
 
     def export(self):
         folder=QFileDialog.getExistingDirectory(self,tr('Select CSV folder', 'Папка для CSV'))
@@ -447,29 +631,26 @@ class Launcher(QWidget):
             try:self.note.setText(tr('Saved ', 'Сохранено: ')+save(self.results,Path(folder)).name)
             except OSError:self.note.setText(tr('Could not save CSV. Choose another folder.', 'Не удалось записать CSV. Выбери другую папку.'))
 
-    def open_provider(self):
-        winget=Path(os.environ.get('LOCALAPPDATA',''))/'Microsoft/WindowsApps/winget.exe'
-        installed=(Path(os.environ.get('ProgramW6432') or os.environ.get('ProgramFiles',r'C:\Program Files'))/'Windscribe/windscribe-cli.exe').exists()
-        if sys.platform=='win32' and winget.is_absolute() and winget.is_file() and not installed:
-            if not self.ask(tr('Install the separate Windscribe VPN client with Windows Package Manager?\n\nThe client adds a network adapter. Windows may request administrator access. Review the terms and sign in yourself.', 'Установить отдельный VPN-клиент Windscribe через диспетчер пакетов Windows?\n\nКлиент добавляет сетевой адаптер. Windows может запросить права администратора. Условия и вход в аккаунт подтверждаешь самостоятельно.')):
-                return
-            try:
-                subprocess.Popen([str(winget),'install','--id','Windscribe.Windscribe','--exact','--source','winget','--interactive'],
-                                 creationflags=subprocess.CREATE_NEW_CONSOLE)
-                self.note.setText(tr('Finish installing Windscribe, sign in and select Refresh nodes.', 'Заверши установку и вход в Windscribe. Затем нажми «Обновить узлы».'))
-                return
-            except OSError:
-                pass
-        QDesktopServices.openUrl(QUrl('https://windscribe.com/download'))
-
     def help(self):
         QMessageBox.information(self,tr('HYNOLAG   /   Help', 'HYNOLAG   /   Справка'),
-            tr('Choose a city or enter coordinates. Drag the globe to rotate it. Double-click to centre the route.\n\nMinimum RTT uses the great-circle distance to the node city and a speed of 200,000 km/s. It excludes the onward path to Hypixel. Pong is the median of the first measurement series.\n\nVPN testing requires Windscribe. Shared IPs can trigger account security locks.\n\nMap by Natural Earth • Cities by GeoNames (CC BY 4.0) and IANA tzdata • Qt for Python. See NOTICES.md.', 'Укажи город или координаты. Глобус можно вращать. Двойной щелчок возвращает маршрут в центр.\n\nМинимальное время пути туда и обратно рассчитано до города узла по длине дуги при 200 000 км/с. Оно не включает остальную часть маршрута до Hypixel. Pong показывает медиану первого замера текущей сети.\n\nДля теста через VPN нужен отдельный клиент Windscribe. Вход в игру через общий IP может привести к защитной блокировке.\n\nКарта: Natural Earth • города: GeoNames (CC BY 4.0), IANA tzdata • Qt for Python. Условия в NOTICES.md.'))
+            tr('Choose a city or enter coordinates. Drag the globe to rotate it. Double-click to centre the route.\n\nEstimates use both legs via a VPN city to a reference point in Chicago. Network Pong is the first measured series. Compare routes to see actual node medians. A star means the node passed both control tests. Click the server address to copy it.\n\nConnect uses Windows SSTP for current Hypixel IPv4 addresses. Closing the launcher disconnects it. Shared IPs can trigger account security locks.\n\nMap by Natural Earth • Cities by GeoNames (CC BY 4.0) and IANA tzdata • Qt for Python. See NOTICES.md.', 'Укажи город или координаты. Глобус можно вращать. Двойной щелчок возвращает маршрут в центр.\n\nОценка учитывает путь через город VPN до ориентира в Чикаго. Pong сети показывает медиану первой серии. Сравнение покажет замеры узлов. Звезда отмечает узел, прошедший оба контроля. Нажми адрес сервера, чтобы скопировать его.\n\nConnect включает SSTP Windows для текущих IPv4-адресов Hypixel. При закрытии лаунчера VPN отключается. Вход в игру через общий IP может привести к защитной блокировке.\n\nКарта: Natural Earth • города: GeoNames (CC BY 4.0), IANA tzdata • Qt for Python. Условия в NOTICES.md.'))
 
     def closeEvent(self,event):
         if self.job:
-            self.cancel();event.ignore()
-        else:event.accept()
+            self.closing=True
+            self.cancel()
+            event.ignore()
+        elif self.tunnel.node:
+            event.ignore()
+            if self.status.text()==tr('Check Windows VPN','Проверь VPN Windows') and self.ask(
+                tr('Close without confirmed cleanup? Remove this connection in Windows VPN settings: ',
+                   'Закрыть без подтверждения отключения? Удали это подключение в параметрах VPN Windows — ')+self.tunnel.name):
+                event.accept()
+                return
+            self.closing=True
+            self.launch('disconnect',[self.tunnel.node])
+        else:
+            event.accept()
 
 
 def application():
@@ -488,7 +669,24 @@ if __name__=='__main__':
         app.processEvents()
         if win.grab().isNull() or win.index.db is None or not win.index.search('Novosibirsk'):
             sys.exit(2)
+        # Exercise packaged crypto, DPAPI, SQLite and offline QR without touching player data.
+        import tempfile
+        import secrets
+        import pyotp
+        from account_ui import qr_image
+        with tempfile.TemporaryDirectory() as tmp:
+            store=Profiles(Path(tmp)/'smoke.db')
+            pwd=secrets.token_urlsafe(24)
+            user=store.register('smoke@example.invalid','Smoke',pwd)
+            secret=pyotp.random_base32()
+            otp=pyotp.TOTP(secret)
+            if qr_image(otp.provisioning_uri(name=user.email,issuer_name='HYNOLAG')).isNull():
+                sys.exit(3)
+            user,codes=store.enable(user,pwd,secret,otp.now())
+            if store.login(user.email,pwd,codes[0]).remaining!=5:
+                sys.exit(4)
         win.close()
         sys.exit(0)
     win.show()
+    QTimer.singleShot(0,win.profile)
     sys.exit(app.exec())

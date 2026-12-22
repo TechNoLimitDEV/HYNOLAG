@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 import network
-from windscribe import Client, Unavailable, RestoreError, candidates, shortlist
+from tunnel import Client, Unavailable, RestoreError, directory, shortlist
 
 COUNT = 12
 INTERVAL = 5
@@ -127,7 +127,7 @@ def confirm(text):
 
 def automatic(client):
     client.check()
-    listed = candidates(client.call('locations'))
+    listed = directory()
     if not listed:
         raise Unavailable(tr('No compatible free nodes found. Try the manual test.', 'Совместимых бесплатных узлов в списке нет. Попробуй ручной тест.'))
     for i, node in enumerate(listed, 1):
@@ -140,12 +140,13 @@ def automatic(client):
             raise Unavailable(tr('Check the node numbers.', 'Проверь номера узлов.'))
         selected = list(dict.fromkeys(listed[int(n)-1] for n in numbers))
     print(tr('Test route · direct → ', 'Маршрут теста: напрямую → ') + ' → '.join(map(str,selected)) + tr(' → direct.', ' → напрямую.'))
-    print(tr('Without split tunnelling, Windscribe changes the connection for the entire PC.', 'Подключения изменятся для всего ПК, если в Windscribe не настроено раздельное туннелирование.'))
+    print(tr('Windows SSTP will route Hypixel IPv4 addresses through volunteer relays that may log traffic.', 'Windows SSTP направит трафик к IPv4-адресам Hypixel через публичные узлы. Возможно ведение журналов.'))
     print(tr('Close Minecraft. Leave your connection unchanged during the test.', 'Закрой Minecraft. На время проверки не меняй подключение самостоятельно.'))
-    if not confirm(tr('Allow temporary connections and disconnections in Windscribe?', 'Разрешить временные подключения и отключения Windscribe?')):
+    if not confirm(tr('Allow temporary connections and disconnections in VPN Gate?', 'Разрешить временные подключения и отключения VPN Gate?')):
         return
     client.check()
-    ip = network.resolve()
+    addresses = network.destinations()
+    ip = addresses[0]
     results = [measure(ip, tr('Direct before', 'Напрямую до'))]
     client.check()
     if not results[0].ok:
@@ -156,7 +157,7 @@ def automatic(client):
         time.sleep(INTERVAL)
         try:
             print(tr('\nChecking connection to', '\nПроверяю подключение:'), node)
-            with client.temporary(node):
+            with client.temporary(node,addresses):
                 trial = measure(ip, str(node), node)
                 client.check(node)
                 results.append(trial)
@@ -167,18 +168,9 @@ def automatic(client):
     results.append(measure(ip, tr('Direct after', 'Напрямую после')))
     client.check()
     winner = report(results)
-    if winner is None:
-        return
-    print(tr('\nVPN is now off. Shared IPs can trigger a Hypixel account lock.', '\nVPN сейчас отключён. Общий IP может вызвать блокировку аккаунта Hypixel.'))
-    print(tr('You can connect to the selected node to retest it. It stays active until disconnected in Windscribe.', 'Для повторной проверки можно включить выбранный узел. Он останется активен до отключения в Windscribe.'))
-    if confirm(tr('Connect to ', 'Подключить ') + winner.label + tr(' and leave the VPN on?', ' и оставить VPN включённым?')):
-        client.check()
-        try:
-            client.connect(winner.node)
-        except BaseException:
-            client.restore()
-            raise
-        print(tr('VPN connected. Use Disconnect in Windscribe to return to the direct connection.', 'VPN подключён. Для возврата нажми отключение в приложении Windscribe.'))
+    if winner and confirm(tr('Retest with the selected VPN until Enter?', 'Подключить выбранный VPN до нажатия Enter?')):
+        with client.temporary(winner.node,addresses):
+            input(tr('Connected. Press Enter to disconnect. ', 'Подключено. Нажми Enter для отключения. '))
 
 
 def manual():
@@ -187,7 +179,7 @@ def manual():
     ip = network.resolve()
     results = [measure(ip, tr('Direct before', 'Напрямую до'))]
     if results[0].ok:
-        input(tr('Connect to one US or Canadian node. Wait until connected, then press Enter. ', 'Включи один узел США или Канады. Дождись подключения и нажми Enter. '))
+        input(tr('Connect to one available node. Wait until connected, then press Enter. ', 'Включи один доступный узел. Дождись подключения и нажми Enter. '))
         results.append(measure(ip, tr('Selected node', 'Выбранный узел')))
         input(tr('Disconnect the VPN. Wait for internet access and press Enter. ', 'Отключи VPN. Дождись восстановления интернета и нажми Enter. '))
         results.append(measure(ip, tr('Direct after', 'Напрямую после')))
@@ -204,8 +196,7 @@ def main():
         updates.background(print)
     print(tr('No game sign-in required. HYNOLAG never asks for a password.', 'Проверка без входа в аккаунт. Программа не запрашивает пароль.'))
     print(tr('Stay off Hypixel during tests. Shared IPs may trigger a security lock.', 'Не входи на Hypixel во время теста. Общие IP могут вызвать защитную блокировку.'))
-    print(tr('Process for split tunnelling', 'Процесс для раздельного туннелирования:'), sys.executable)
-    print(tr('1. Automatically test free Windscribe nodes in the US and Canada', '1. Автотест бесплатных узлов Windscribe в США и Канаде'))
+    print(tr('1. Automatically test free VPN Gate nodes', '1. Автотест бесплатных узлов VPN Gate'))
     print(tr('2. Manually compare any available connection', '2. Ручное сравнение с любым уже доступным подключением'))
     print(tr('3. Measure only, keeping network settings unchanged', '3. Только замер без изменения настроек'))
     choice = input(tr('Choose 1, 2 or 3 > ', 'Выбери 1, 2 или 3: ')).strip()
@@ -236,4 +227,4 @@ if __name__ == '__main__':
         if getattr(sys,'frozen',False):
             input(tr('Press Enter to exit.','Нажми Enter для выхода.'))
     except (KeyboardInterrupt, EOFError):
-        print(tr('\nStopped. Check the connection status in Windscribe.', '\nОстановлено. Проверь состояние подключения в Windscribe.'))
+        print(tr('\nStopped. Check the connection status in VPN Gate.', '\nОстановлено. Проверь состояние подключения в VPN Gate.'))

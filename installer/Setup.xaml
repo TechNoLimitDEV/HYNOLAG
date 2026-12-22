@@ -54,7 +54,7 @@
       <TextBlock Name="Target" TextTrimming="CharacterEllipsis" Foreground="#B7C0E5" Margin="0,8,0,14"/>
       <CheckBox Name="Shortcut" IsChecked="True" Foreground="#ECEDFF" VerticalContentAlignment="Center" Content="Create a desktop shortcut"/>
       <TextBlock Name="Info" TextWrapping="Wrap" Height="45" Foreground="#AAB4D6" FontSize="13" Margin="0,16,0,0"
-                 Text="Updates download automatically from GitHub and take effect on the next launch. Optional VPN tests require a personal Windscribe account."/>
+                 Text="Updates download automatically from GitHub and take effect on the next launch. Routes use the built-in Windows VPN client."/>
       <ProgressBar Name="Progress" Height="4" Margin="0,6,0,14" BorderThickness="0" Foreground="#65F2CC" Background="#2E3658"/>
       <Button Name="Install" Content="Install and launch"/>
     </StackPanel>

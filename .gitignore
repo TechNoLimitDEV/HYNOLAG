@@ -11,3 +11,5 @@ dist/
 *.zip
 *.log
 assets/cities.db
+
+profiles.db*

@@ -1,4 +1,4 @@
-"""Offline geographical search and a geometry-only estimate to a relay city."""
+"""Offline geography, node coverage, and an explicit two-leg latency model."""
 import gzip
 from language import tr
 import math
@@ -6,28 +6,22 @@ import sqlite3
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
-from windscribe import Exit
+from tunnel import Exit
 
 ASSETS = Path(__file__).resolve().parent / 'assets'
-COORDS = {
- 'New York':(40.713,-74.006),'Toronto':(43.65,-79.38),'Montreal':(45.50,-73.57),
- 'Chicago':(41.88,-87.63),'New Jersey':(40.73,-74.17),'Boston':(42.36,-71.06),
- 'Washington DC':(38.91,-77.04),'Buffalo':(42.89,-78.87),'Detroit':(42.33,-83.05),
- 'Cleveland':(41.5,-81.69),'Atlanta':(33.75,-84.39),'Miami':(25.76,-80.19),
- 'Dallas':(32.78,-96.8),'Seattle':(47.61,-122.33),'Los Angeles':(34.05,-118.24),
- 'Vancouver':(49.28,-123.12),'Calgary':(51.05,-114.07),'Denver':(39.74,-104.99),
- 'San Jose':(37.34,-121.89),'Las Vegas':(36.17,-115.14),'Phoenix':(33.45,-112.07),
- 'San Francisco':(37.77,-122.42),'Houston':(29.76,-95.37),'Philadelphia':(39.95,-75.16),
- 'Kansas City':(39.1,-94.58),'Tampa':(27.95,-82.46),'Charlotte':(35.23,-80.84),
- 'Ashburn':(39.04,-77.49),'Salt Lake City':(40.76,-111.89),'Raleigh':(35.78,-78.64),
- 'South Bend':(41.68,-86.25),'Bend':(44.06,-121.31),'Santa Clara':(37.35,-121.96),
- 'Ottawa':(45.42,-75.69),'Halifax':(44.65,-63.58),'Winnipeg':(49.9,-97.14),
- 'Edmonton':(53.55,-113.49),'Quebec City':(46.81,-71.21),'Portland':(45.52,-122.68)}
-CANADA = {'Toronto','Vancouver','Calgary','Montreal','Ottawa','Halifax','Winnipeg','Edmonton','Quebec City'}
-# Unverified reference locations, never sent to the VPN client without a fresh match.
-REFERENCE = [Exit(c,n) for c,n in [('New York','Empire'),('New York','Inside Job'),
-    ('Toronto','The 6'),('Toronto','Comfort Zone'),('Miami','Vice'),('Miami','Snow'),
-    ('Atlanta','Peachtree'),('Dallas','BBQ'),('Los Angeles','Dogg'),('Seattle','Cobain')]]
+COORDS = {'Chicago':(41.88,-87.63),'Los Angeles':(34.05,-118.24),
+          'Dallas':(32.78,-96.8),'Miami':(25.76,-80.19),'Vancouver':(49.28,-123.12)}
+COUNTRY = {}
+with gzip.open(ASSETS/'regions.tsv.gz','rt',encoding='utf8') as atlas:
+    for row in atlas:
+        name,cc,lat,lon,kind,_=row.rstrip('\n').split('\t')
+        if kind=='country':
+            name = 'United States' if cc=='US' else name
+            COORDS[name]=(float(lat),float(lon))
+            COUNTRY[name]=cc
+# Country previews have no address. They can never be dialled.
+REFERENCE = [Exit(name,'') for name in ('United States','Canada','Japan','South Korea','Germany',
+             'France','United Kingdom','Netherlands','Vietnam','Singapore','Thailand','Taiwan')]
 LOCAL = dict(zip('Moscow|Tokyo|Sydney|London|New York|Toronto|Singapore|Sao Paulo|Nairobi|Berlin|Paris|Vancouver|Kyiv|McMurdo|Dubai|Seoul|Singapore|Cairo|Istanbul|Moskva|City of St. Petersburg|Moskovsskaya|Russia|Canada|United States of America|Brazil|Japan|Australia|Antarctica'.split('|'),
                  'Москва|Токио|Сидней|Лондон|Нью-Йорк|Торонто|Сингапур|Сан-Паулу|Найроби|Берлин|Париж|Ванкувер|Киев|Мак-Мердо|Дубай|Сеул|Сингапур|Каир|Стамбул|Москва|Санкт-Петербург|Московская область|Россия|Канада|США|Бразилия|Япония|Австралия|Антарктида'.split('|')))
 
@@ -62,6 +56,35 @@ def km(a,b):
 
 def ordered(place,nodes):
     return sorted(nodes,key=lambda node:km(place.point,COORDS[node.city]))
+
+
+# Chicago is a geographic reference only. The actual ingress can differ.
+ANCHOR = COORDS['Chicago']
+
+
+@dataclass(frozen=True)
+class Estimate:
+    first_km: float
+    second_km: float
+    ms: float
+
+
+def estimate(place, node, baseline=None):
+    """RTT at 200,000 km/s, with an assumed path stretch and access overhead."""
+    point = COORDS[node.city]
+    first, second = km(place.point, point), km(point, ANCHOR)
+    direct = km(place.point, ANCHOR) / 100
+    stretch = 1.35
+    if baseline is not None and direct >= 5:
+        stretch = max(1.0, min(2.0, (baseline - 8) / direct))
+    return Estimate(first, second, 8 + (first + second) / 100 * stretch)
+
+
+def by_ping(place, nodes, baseline=None):
+    def rank(node):
+        path = estimate(place, node, baseline)
+        return path.ms, -node.mbps, node.sessions, path.first_km, node.nickname
+    return sorted(nodes, key=rank)
 
 
 def cities(nodes):

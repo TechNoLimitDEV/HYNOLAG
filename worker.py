@@ -2,8 +2,8 @@
 from language import tr
 import threading
 from qt import QThread, Signal
-from geography import COORDS
-from windscribe import Client, Unavailable, RestoreError, candidates
+import locate
+from tunnel import Client, Unavailable, RestoreError, directory
 from routes import Series, COUNT, INTERVAL, compare
 import network
 
@@ -21,6 +21,8 @@ class Job(QThread):
         self.task,self.nodes=task,nodes
         self.stop=threading.Event()
         self.rows=[]
+        self.client=getattr(parent,'tunnel',None) or Client()
+        self.before=self.after=None
 
     def wait_or_cancel(self,seconds=0):
         if self.stop.wait(seconds):
@@ -36,33 +38,56 @@ class Job(QThread):
         return item
 
     def perform(self):
+        if self.task=='locate':
+            try:
+                return locate.lookup()
+            except Exception:
+                raise Unavailable(tr('Location unavailable. Enter a city or coordinates.',
+                                     'Не удалось определить регион. Введи город или координаты.')) from None
         if self.task=='current':
             row=self.series(network.resolve(),tr('Current network', 'Текущая сеть'))
             self.rows.append(row)
             return tr('Done', 'Готово') if row.ok else tr('Too few replies from Hypixel. Check your connection.', 'Мало ответов от Hypixel. Проверь подключение.')
-        client=Client()
+        client=self.client
         if self.task=='disconnect':
-            client.check(self.nodes[0])
             client.restore()
-            return tr('Disconnect request completed.', 'Запрос на отключение выполнен.')
+            return tr('VPN disconnected.', 'VPN отключён.')
         client.check()
-        available=candidates(client.call('locations'))
-        if not available:
-            raise Unavailable(tr('No nodes available. Check your Windscribe plan and version.', 'Нет доступных узлов. Проверь тариф и версию Windscribe.'))
         if self.task=='list':
-            return available
-        if not self.nodes or any(n not in available for n in self.nodes):
-            raise Unavailable(tr('Available nodes changed. Refresh the list.', 'Доступные узлы изменились. Обнови список.'))
+            return directory()
+        if not self.nodes:
+            raise Unavailable(tr('Select a relay.', 'Выбери узел.'))
+        addresses=network.destinations()
+        ip=addresses[0]
         if self.task=='connect':
+            node=self.nodes[0]
+            self.progress.emit(tr('Checking Hypixel…','Проверяю Hypixel…'))
+            self.before=network.probe(ip)
             self.wait_or_cancel()
+            self.progress.emit(tr('Connecting · ','Подключение · ')+node.nickname)
+            client.connect(node,addresses)
             try:
-                client.connect(self.nodes[0])
+                self.wait_or_cancel()
+                self.after=network.probe(ip)
+                if self.after['pong'] is None:
+                    self.wait_or_cancel(1)
+                    self.after=network.probe(ip)
+                self.wait_or_cancel()
+                if self.after['pong'] is None or self.after['source']==self.before['source']:
+                    raise Unavailable(tr('Hypixel route not confirmed. Try another relay.',
+                                         'Маршрут до Hypixel не подтверждён. Выбери другой узел.'))
+                client.check(node)
                 self.wait_or_cancel()
             except BaseException:
                 client.restore()
                 raise
-            return tr('Connection verified in Windscribe.', 'Подключение подтверждено в Windscribe.')
-        ip=network.resolve()
+            old,new=self.before['pong'],self.after['pong']
+            if old is None:
+                return tr(f'Connected · Hypixel {new:.0f} ms',f'Подключено · Hypixel {new:.0f} мс')
+            info=tr(f'Quick test · {old:.0f} → {new:.0f} ms', f'Быстрый замер · {old:.0f} → {new:.0f} мс')
+            if new>=old:
+                info+=tr(' · Direct was as fast or faster.', ' · Напрямую было не хуже.')
+            return info
         base=self.series(ip,tr('Direct', 'Напрямую'))
         self.rows.append(base)
         client.check()
@@ -72,7 +97,7 @@ class Job(QThread):
             self.wait_or_cancel(INTERVAL)
             self.progress.emit(tr('Connecting · ', 'Подключение · ')+node.city)
             try:
-                with client.temporary(node):
+                with client.temporary(node,addresses):
                     row=self.series(ip,str(node),node)
                     client.check(node)
                     self.rows.append(row)
